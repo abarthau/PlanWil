@@ -1,0 +1,13 @@
+node_modules/
+
+# Données de planning : ne jamais les publier
+Planwil-donnees/
+Planwil copie *.json
+planning-*.json
+poste-*.json
+
+# Copie de travail de .github, voir _github/copier-vers-github.cmd
+/_github/
+
+# Plannings locaux
+/data/

@@ -1,0 +1,43 @@
+const test=require('node:test'),A=require('assert'),E=require('../src/engine.js'),S=require('../src/store.js');
+const load=d=>x=>{x.resource=d.resource;x.projects=d.projects;};
+const sync=(...rs)=>{for(let i=0;i<2;i++)for(const a of rs)for(const b of rs)if(a!==b)a.merge(JSON.parse(JSON.stringify(b.ownData())),b.client);};
+const clean=d=>JSON.stringify(d);
+test('aller-retour document',()=>{const d=E.sample(),r=new S.Replica('a');r.commit(load(structuredClone(d)));const strip=x=>JSON.parse(JSON.stringify(x,(k,v)=>k==='ord'?undefined:v));A.deepEqual(strip(r.doc),strip(d));});
+test('modifications simultanées fusionnées',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b');a.commit(load(E.sample()));sync(a,b);A.equal(clean(a.doc),clean(b.doc));
+  a.commit(d=>{d.projects[0].tasks[0].name='X';});b.commit(d=>{d.projects[0].tasks[0].done=40;d.projects[1].name='Y';});b.commit(d=>{d.projects[2].tasks.splice(1,1);});
+  sync(a,b);A.equal(clean(a.doc),clean(b.doc));A.equal(a.doc.projects[0].tasks[0].name,'X');A.equal(a.doc.projects[0].tasks[0].done,40);A.equal(a.doc.projects[1].name,'Y');A.equal(a.doc.projects[2].tasks.length,3);
+  A.equal(b.undo(),true);sync(a,b);A.equal(a.doc.projects[2].tasks.length,4);A.equal(a.doc.projects[2].tasks[2].preds.length,1);A.equal(a.doc.projects[0].tasks[0].name,'X');
+  a.commit(d=>{d.projects[1].name='Z';});sync(a,b);b.undo();sync(a,b);A.equal(b.doc.projects[1].name,'Z');
+});
+test('annuler respecte le collègue',()=>{const a=new S.Replica('a'),b=new S.Replica('b');a.commit(load(E.sample()));sync(a,b);a.commit(d=>{d.projects[0].name='A1';});sync(a,b);b.commit(d=>{d.projects[0].name='B1';});sync(a,b);A.equal(a.undo(),'other');sync(a,b);A.equal(a.doc.projects[0].name,'B1');});
+test('aléatoire : 3 postes convergent toujours',()=>{
+  let seed=7;const rnd=n=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed%n;};
+  const rs=['a','b','c'].map(c=>new S.Replica(c));rs[0].commit(load(E.sample()));sync(...rs);
+  for(let i=0;i<600;i++){const r=rs[rnd(3)];
+    r.commit(d=>{if(!d.projects.length){d.projects.push({id:E.uid(),name:'n',color:0,tasks:[]});return;}const p=d.projects[rnd(d.projects.length)],t=p.tasks[rnd(p.tasks.length||1)];
+      switch(rnd(11)){case 0:p.tasks.splice(rnd(p.tasks.length+1),0,{id:E.uid(),name:'t'+i,start:'2026-12-'+(10+rnd(20)),dur:rnd(6),moyen:!!rnd(2),done:0,notes:'',preds:[]});break;
+      case 1:if(t)t.start='2027-01-'+(10+rnd(20));break;case 2:if(t&&!rnd(3)){p.tasks.splice(p.tasks.indexOf(t),1);p.tasks.forEach(x=>x.preds=x.preds.filter(l=>l.id!==t.id));}break;
+      case 3:{const q=p.tasks[rnd(p.tasks.length||1)];if(t&&q&&!E.wouldLoop(p,q.id,t.id)&&!t.preds.some(l=>l.id===q.id))t.preds.push({id:q.id,type:rnd(2)?'FS':'SS',lag:rnd(3)});break;}
+      case 4:if(t)t.dur=rnd(9);break;case 5:if(t){p.tasks.splice(p.tasks.indexOf(t),1);p.tasks.splice(rnd(p.tasks.length+1),0,t);}break;case 6:if(!rnd(12))d.projects.splice(d.projects.indexOf(p),1);break;case 7:if(d.projects.length<5)d.projects.push({id:E.uid(),name:'n'+i,color:1,tasks:[]});break;
+      case 8:d.settings.holidays=!rnd(2);break;case 9:case 10:{const q=p.tasks[rnd(p.tasks.length||1)];if(t&&q&&q!==t)t.parent=rnd(4)?q.id:'';}}});
+    if(!rnd(6))r.undo();if(!rnd(10))r.redo();
+    if(!rnd(5)){const o=rs[rnd(3)];if(o!==r)r.merge(JSON.parse(JSON.stringify(o.ownData())),o.client);}
+    {const x=JSON.parse(clean(r.doc));for(const p of x.projects){E.tidy(p);E.propagate(E.calendar(x.settings),p);}A.equal(JSON.stringify(x),clean(r.doc));for(const p of r.doc.projects){A.ok(!E.hasLoop(p));let top='';for(const t of p.tasks){if(t.parent)A.equal(t.parent,top);else top=t.id;}}}
+    if(i%50===49){sync(...rs);A.equal(clean(rs[0].doc),clean(rs[1].doc));A.equal(clean(rs[0].doc),clean(rs[2].doc));}}
+  const f=new S.Replica('z');rs.forEach(r=>f.merge(r.ownData(),r.client));A.equal(clean(f.doc),clean(rs[0].doc));A.ok(f.doc.projects.length);
+});
+test('ordre : déplacer un élément ne renumérote pas tout',()=>{const r=new S.Replica('a');r.commit(load(E.sample()));const ids=()=>r.doc.projects[0].tasks.map(t=>t.id),o=ids();
+  for(const [f,t] of [[0,5],[5,0],[2,3],[3,1],[6,0]]){const b=ids();r.commit(d=>{const l=d.projects[0].tasks;const [x]=l.splice(f,1);delete x.ord;l.splice(t,0,x);});const w=b.slice();const[x]=w.splice(f,1);w.splice(t,0,x);A.deepEqual(ids(),w);A.ok(r.undoStack.at(-1).ch.length<=2);}});
+test('base d’activités : présentes, supprimées, masquées, partagées',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b');a.commit(load(E.sample()));sync(a,b);const names=r=>E.suggest(E.library(r.doc),'ESSAIS e').map(e=>e.name).sort();
+  A.deepEqual(names(b),['Essais d’endurance','Essais d’étanchéité','Essais de performance','Rapport d’essais'].sort());
+  b.commit(d=>{d.projects.splice(0,1);});sync(a,b);const e=E.suggest(E.library(a.doc),'performance')[0];A.equal(e.n,0);A.equal(e.dur,8);A.equal(e.moyen,true);A.match(e.notes,/Courbes/);A.deepEqual(e.src,['Pompe A200']);
+  b.undo();sync(a,b);A.equal(a.doc.library.length,0);A.equal(E.suggest(E.library(a.doc),'performance')[0].n,1);
+  a.commit(d=>{d.library.push({name:'Essais de performance',dur:8,moyen:true,notes:'',src:'',hidden:true});});sync(a,b);A.equal(E.suggest(E.library(b.doc),'performance').length,0);
+  A.deepEqual(E.normalize(JSON.parse(JSON.stringify(b.doc))),b.doc);A.equal(E.suggest(E.library(b.doc),'etanche')[0].name,'Essais d’étanchéité');
+});
+test('photos partagées et filtrées',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b'),im='data:image/jpeg;base64,AAAA';a.commit(load(E.sample()));a.commit(d=>{d.resource.photo=im;d.projects[0].photo=im;d.projects[1].photo='javascript:x';});sync(a,b);
+  A.equal(b.doc.resource.photo,im);A.equal(b.doc.projects[0].photo,im);A.equal(b.doc.projects[1].photo,'');b.commit(d=>{d.projects[0].photo='';});sync(a,b);A.equal(a.doc.projects[0].photo,'');A.equal(a.doc.resource.photo,im);
+});
