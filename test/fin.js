@@ -1,7 +1,7 @@
 // Modification de la date de fin
-const {chromium}=require('playwright'),path=require('path'),A=require('assert');
+require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:768},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));await p.clock.install({time:new Date('2026-12-16T10:00:00')});
- await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','Planwil.html')).href);await p.clock.runFor(500);await p.click('text=Essayer avec un exemple');await p.click('.plist .nav >> nth=0');await p.clock.runFor(200);
+ await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','PlanWil.html')).href);await p.clock.runFor(500);await p.click('text=Essayer avec un exemple');await p.click('.plist .nav >> nth=0');await p.clock.runFor(200);
  const T=i=>p.evaluate(i=>{const d=__planwil.rep.doc,t=d.projects[0].tasks[i];return[t.start,Engine.toISO(Engine.E(Engine.calendar(d.settings),t)),t.dur]},i),fin=i=>p.locator('.row[data-row] input[aria-label=Fin]').nth(i);
  const set=async(i,v)=>{await fin(i).fill(v);await p.keyboard.press('Enter');await p.clock.runFor(100);};
  A.deepEqual(await T(3),['2027-01-15','2027-01-18',2]);await set(3,'2027-02-03');A.deepEqual(await T(3),['2027-02-02','2027-02-03',2]);A.deepEqual(await T(4),['2027-02-04','2027-02-15',8]);   // le successeur est repoussé

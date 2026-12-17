@@ -1,14 +1,14 @@
 // Sélection multiple et hiérarchie
-const {chromium}=require('playwright'),path=require('path'),A=require('assert');
+require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1440,height:800},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));
- await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','Planwil.html')).href);await p.click('text=Essayer avec un exemple');await p.click('.plist .nav >> nth=0');
+ await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','PlanWil.html')).href);await p.click('text=Essayer avec un exemple');await p.click('.plist .nav >> nth=0');
  const W=()=>p.waitForTimeout(70),ts=()=>p.evaluate(()=>{const T=__planwil.rep.doc.projects[0].tasks;return T.map(t=>({n:t.name,s:t.start,m:t.moyen,up:(T.find(x=>x.id===t.parent)||{}).name||''}))}),tree=async()=>(await ts()).map(t=>(t.up?'> ':'')+t.n),row=n=>p.locator('.row[data-row]').filter({has:p.locator(`input[title="${n}"]`)}),clic=async(n,m)=>{await row(n).locator('input[aria-label=Nom]').click(m?{modifiers:[m]}:{});await W();},nsel=()=>p.locator('.row[data-row].sel').count(),undo=async()=>{await p.click('[aria-label=Annuler]');await W();},shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});};
  const base=await tree();
  // plage puis Alt+→ : toutes vont dans l'activité du dessus
- await clic('Conception');await clic('Montage sur le banc','Shift');A.equal(await nsel(),3);await shot('multi');await p.keyboard.press('Alt+ArrowRight');await W();
- A.deepEqual(await tree(),['Cahier des charges','> Conception','> Fabrication du prototype','> Montage sur le banc','Essais de performance','Analyse des résultats','Validation']);A.equal(await nsel(),3);
+ await clic('Conception');await clic('Montage sur la machine','Shift');A.equal(await nsel(),3);await shot('multi');await p.keyboard.press('Alt+ArrowRight');await W();
+ A.deepEqual(await tree(),['Cahier des charges','> Conception','> Fabrication du prototype','> Montage sur la machine','Essais de performance','Analyse des résultats','Validation']);A.equal(await nsel(),3);
  // une seule étape d'annulation ; Alt+← sur deux d'entre elles
- await clic('Fabrication du prototype');await clic('Montage sur le banc','Control');await p.keyboard.press('Alt+ArrowLeft');await W();A.deepEqual((await tree()).slice(0,4),['Cahier des charges','> Conception','Fabrication du prototype','Montage sur le banc']);await undo();await undo();A.deepEqual(await tree(),base);
+ await clic('Fabrication du prototype');await clic('Montage sur la machine','Control');await p.keyboard.press('Alt+ArrowLeft');await W();A.deepEqual((await tree()).slice(0,4),['Cahier des charges','> Conception','Fabrication du prototype','Montage sur la machine']);await undo();await undo();A.deepEqual(await tree(),base);
  // sélection dispersée : chacune va sous sa voisine du dessus
  await clic('Conception');await clic('Analyse des résultats','Control');await p.click('text=Ranger dans l’activité du dessus');await W();A.deepEqual((await ts()).filter(t=>t.up).map(t=>t.n+'<'+t.up),['Conception<Cahier des charges','Analyse des résultats<Essais de performance']);await p.click('text=Sortir de la macro-activité');await W();A.deepEqual(await tree(),base);await undo();await undo();
  // première ligne comprise : rien au-dessus, on regroupe

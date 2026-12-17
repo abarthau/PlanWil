@@ -1,13 +1,17 @@
 node_modules/
 
 # Données de planning : ne jamais les publier
-Planwil-donnees/
-Planwil copie *.json
+[Pp]lan[Ww]il-donnees/
+[Pp]lan[Ww]il copie *.json
 planning-*.json
 poste-*.json
+present-*.json
 
 # Copie de travail de .github, voir _github/copier-vers-github.cmd
 /_github/
 
 # Plannings locaux
 /data/
+
+# Pages du wiki : elles ont leur propre dépôt, voir _wiki/__publier-wiki.cmd
+/_wiki/

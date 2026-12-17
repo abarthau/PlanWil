@@ -1,10 +1,10 @@
 // Saisie assistée par la base d'activités
-const {chromium}=require('playwright'),path=require('path'),A=require('assert');
+require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:768},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));
- await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','Planwil.html')).href);await p.click('text=Essayer avec un exemple');await p.click('text=+ Nouveau projet');await p.waitForTimeout(100);await p.keyboard.type('Neuf');await p.keyboard.press('Enter');
+ await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','PlanWil.html')).href);await p.click('text=Essayer avec un exemple');await p.click('text=+ Nouveau projet');await p.waitForTimeout(100);await p.keyboard.type('Neuf');await p.keyboard.press('Enter');
  const tasks=()=>p.evaluate(()=>JSON.parse(JSON.stringify(__planwil.rep.doc.projects.at(-1).tasks))),opts=()=>p.locator('.sugg [role=option]').count(),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});},type=async t=>{await p.click('#addtask');await p.keyboard.type(t);await p.waitForTimeout(60);};
  await type('essais');A.equal(await opts(),4);await p.keyboard.press('ArrowDown');await p.waitForTimeout(50);await shot('sugg');await p.keyboard.press('Enter');await p.waitForTimeout(50);let t=await tasks();A.match(t[0].name,/^Essais/);A.ok(t[0].dur>5&&t[0].moyen);A.equal(await opts(),0);
- await type('montage');await p.locator('.sugg [role=option]').first().click();t=await tasks();A.deepEqual([t[1].name,t[1].dur,t[1].moyen,t[1].preds.length],['Montage sur le banc',2,true,1]);
+ await type('montage');await p.locator('.sugg [role=option]').first().click();t=await tasks();A.deepEqual([t[1].name,t[1].dur,t[1].moyen,t[1].preds.length],['Montage sur la machine',2,true,1]);
  await type('Mon');await p.keyboard.press('Enter');t=await tasks();A.deepEqual([t[2].name,t[2].dur,t[2].moyen],['Mon',5,false]);                // Entrée sans choisir : nouvelle activité
  await type('rodage');await p.keyboard.press('Enter');t=await tasks();A.deepEqual([t[3].name,t[3].dur,t[3].moyen],['Rodage',6,true]);         // même nom : reprise d'office
  await type('rodage');await p.keyboard.press('Escape');await p.waitForTimeout(50);A.equal(await opts(),0);await p.keyboard.press('Enter');t=await tasks();A.deepEqual([t[4].name,t[4].dur,t[4].moyen],['rodage',5,false]);

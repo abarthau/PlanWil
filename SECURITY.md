@@ -1,0 +1,15 @@
+# Sécurité
+
+## Signaler une faille
+
+Ne décrivez pas la faille dans une demande publique. Sur GitHub, ouvrez l'onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'apparaît pas, ouvrez une [demande](https://github.com/abarthau/PlanWil/issues) sans détail, en indiquant seulement que vous souhaitez signaler un problème de sécurité.
+
+Seule la dernière version publiée est corrigée.
+
+## Ce que fait PlanWil, et ce qu'il ne fait pas
+
+- Aucun serveur, aucun compte, aucune statistique d'utilisation. Les données restent dans le dossier choisi.
+- Un seul accès à Internet, sur clic : la recherche de mise à jour, vers GitHub.
+- Les droits d'accès sont ceux du partage Windows. PlanWil ne chiffre pas les fichiers et ne vérifie pas l'identité des utilisateurs.
+
+Le détail des protections, des limites et des conseils est dans le wiki : [Sécurité](https://github.com/abarthau/PlanWil/wiki/Securite).

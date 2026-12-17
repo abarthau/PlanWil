@@ -1,7 +1,7 @@
 // Photos du moyen et des projets
-const {chromium}=require('playwright'),fs=require('fs'),os=require('os'),path=require('path'),A=require('assert');
+require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),os=require('os'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:768},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const T=fs.mkdtempSync(path.join(os.tmpdir(),'planwil-'));
- await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','Planwil.html')).href);await p.click('text=Essayer avec un exemple');
+ await p.goto(require('url').pathToFileURL(path.join(__dirname,'..','PlanWil.html')).href);await p.click('text=Essayer avec un exemple');
  const mk=async(n,w,h,c)=>{const u=await p.evaluate(([w,h,c])=>{const k=document.createElement('canvas');k.width=w;k.height=h;const g=k.getContext('2d');g.fillStyle=c;g.fillRect(0,0,w,h);g.fillStyle='#fff';g.beginPath();g.arc(w/2,h/2,Math.min(w,h)/3,0,7);g.fill();return k.toDataURL()},[w,h,c]);const f=path.join(T,n);fs.writeFileSync(f,Buffer.from(u.split(',')[1],'base64'));return f;};
  const big=await mk('a.png',3000,1500,'#c33'),tall=await mk('b.png',200,700,'#36c'),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});},doc=()=>p.evaluate(()=>JSON.parse(JSON.stringify(__planwil.rep.doc)));
  const choose=async(click,f)=>{const[c]=await Promise.all([p.waitForEvent('filechooser'),click()]);await c.setFiles(f);};
