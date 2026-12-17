@@ -7,6 +7,16 @@ planning-*.json
 poste-*.json
 present-*.json
 
+# Exports et anciennes versions rangés à la racine
+/*.xlsx
+/*.pptx
+/*.potx
+/*.csv
+/*.ics
+/*.pdf
+/*.png
+/*-sauvegarde-*.html
+
 # Copie de travail de .github, voir _github/copier-vers-github.cmd
 /_github/
 
@@ -15,3 +25,6 @@ present-*.json
 
 # Pages du wiki : elles ont leur propre dépôt, voir _wiki/__publier-wiki.cmd
 /_wiki/
+
+# Copies de test, à ne pas publier
+/_test/

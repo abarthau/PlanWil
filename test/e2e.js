@@ -12,7 +12,7 @@ const io=(op,p,x)=>{try{if(down)return{__e:'NotFoundError',__m:'réseau'};const 
  const marie=await open('Marie'),paul=await open('Paul');
  // création au clavier
  await marie.click('text=Créer un projet');await marie.keyboard.type('Projet Alpha');await marie.keyboard.press('Enter');
- for(const n of['Étude','Essais','Rapport']){await marie.fill('#addtask',n);await marie.press('#addtask','Enter');}
+ for(const n of['Étude','Essais','Rapport']){await marie.fill('#addtask',n);await marie.locator('.addrow input[type=checkbox]').check();await marie.press('#addtask','Enter');}
  await marie.keyboard.press('Escape');
  let d=await doc(marie);A.equal(d.projects[0].name,'Projet Alpha');A.equal(d.projects[0].tasks.length,3);A.equal(d.projects[0].tasks[2].preds.length,1);
  await marie.locator('.row[data-row] .tog').nth(1).click();
@@ -48,5 +48,5 @@ const io=(op,p,x)=>{try{if(down)return{__e:'NotFoundError',__m:'réseau'};const 
  await wait(marie,()=>__planwil.ui.status==='saved');await wait(paul,()=>__planwil.ui.status==='saved');await marie.waitForTimeout(5000);A.deepEqual(await doc(marie),await doc(paul));const zoe=await open('Zoé');A.deepEqual(await doc(zoe),await doc(marie));console.log('ok  trois postes identiques');
  A.equal(fs.readdirSync(path.join(ROOT,'PlanWil-donnees','sauvegardes')).length,1);
  // restauration
- await zoe.click('.sync');const[fc]=await Promise.all([zoe.waitForEvent('filechooser'),zoe.click('text=Restaurer une sauvegarde')]);fs.writeFileSync(path.join(TMP,'r.json'),JSON.stringify(await zoe.evaluate(()=>Engine.sample())));await fc.setFiles(path.join(TMP,'r.json'));await zoe.waitForTimeout(800);await wait(marie,()=>__planwil.rep.doc.resource.name==='Machine'&&__planwil.rep.doc.projects.length===3);await zoe.bringToFront();await zoe.mouse.click(700,845);await zoe.keyboard.press('Control+z');await wait(marie,()=>__planwil.rep.doc.projects.length===2);console.log('ok  restaurer / annuler, vu par tous');
+ await zoe.click('.sync');const[fc]=await Promise.all([zoe.waitForEvent('filechooser'),zoe.click('text=Restaurer une sauvegarde').then(()=>zoe.click('text=Depuis un fichier'))]);fs.writeFileSync(path.join(TMP,'r.json'),JSON.stringify(await zoe.evaluate(()=>Engine.sample())));await fc.setFiles(path.join(TMP,'r.json'));await zoe.waitForTimeout(800);await wait(marie,()=>__planwil.rep.doc.resource.name==='Machine'&&__planwil.rep.doc.projects.length===3);await zoe.bringToFront();await zoe.mouse.click(700,845);await zoe.keyboard.press('Control+z');await wait(marie,()=>__planwil.rep.doc.projects.length===2);console.log('ok  restaurer / annuler, vu par tous');
  A.deepEqual(errs,[]);await b.close();fs.rmSync(TMP,{recursive:true,force:true});})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,5 +1,47 @@
 # Versions
 
+## 1.1.0
+
+- Jusqu'à cinq niveaux d'activités : une macro-activité peut en contenir d'autres.
+- Sous-projets : un projet peut en regrouper d'autres, avec leurs propres activités et leur couleur.
+- Une teinte par niveau, dans toutes les apparences et dans les exports.
+- Les jalons ont leur couleur et un losange devant leur nom.
+- Jalons d'entrée et de sortie : nouveau tableau **Jalons** qui les réunit par projet, ouvert par le bouton **Jalons** en haut de l'écran, avec filtres, état, frise facultative et export Excel.
+- Jalons à ajouter, modifier et supprimer dans leur tableau, avec une probabilité de tenir la date et une note.
+- Symbole de chaque jalon au choix : vingt formes, des emojis, ou le vôtre.
+- Quand un jalon lié à d'autres activités bouge, PlanWil demande s'il faut les décaler.
+- Jalons affichés ou masqués dans les vues et dans les exports, par type.
+- Boutons de niveau adaptés à la profondeur du planning, et exports limités au niveau voulu.
+- Périodes d'arrêt communes à plusieurs moyens : les reprendre d'un autre planning, ou les appliquer à plusieurs plannings à la fois. Un arrêt déjà transmis est mis à jour, sans doublon.
+- Même principe pour le logo, la semaine de travail, les modèles et les activités enregistrées.
+- Avant de valider, PlanWil indique ce qui change dans chaque planning et les conflits que cela crée.
+- Nouvel onglet « Autres moyens » dans les réglages.
+- Nouvelle version annoncée à l'ouverture, une fois par jour au plus, avec ses nouveautés. Se désactive dans les réglages, page À propos.
+- Mise à jour directe : PlanWil télécharge la nouvelle version, la vérifie, sauvegarde le planning ouvert et l'ancien fichier, puis le remplace.
+- Périodes d'indisponibilité rayées en gris derrière les activités, dans toutes les vues et les exports.
+- Une nouvelle activité prend le niveau de la ligne du dessus.
+- « Liée à la précédente » : décochée par défaut au premier niveau ; cochée après coup, elle lie l'activité à celle du dessus, sans changer des dates choisies.
+- Saisir le début puis la fin d'une activité calcule sa durée.
+- Une ou plusieurs activités peuvent changer de projet.
+- Sauvegarde automatique du planning toutes les 10 minutes, 20 copies gardées ; les deux valeurs se règlent.
+- Nouveau menu **Sauvegardes** : choisir une copie, voir ce qu'elle changerait, la recharger.
+- Exports : case **Commencer à aujourd'hui**, qui place la date du jour au bord gauche du planning et retire ce qui est terminé.
+- Export PowerPoint revu : le nom des activités n'est plus écrit deux fois, le planning occupe toute la largeur et les textes sont plus grands. La case **Colonne des noms** remet la colonne de gauche.
+- Case **Une page par projet** : une diapositive, une page PDF ou une feuille Excel pour chaque projet.
+- Modèles PowerPoint : ajoutez le modèle de votre entreprise (`.potx` ou `.pptx`), il est proposé à tous les utilisateurs du planning.
+- Aperçu de l'export en diapositives.
+- Exports favoris : un réglage et son format, relancés d'un clic. La fenêtre d'export est allégée.
+- Nouvelle page **À faire** : retards, cette semaine et les suivantes, tous projets confondus, à imprimer ou à exporter.
+- Recherche dans tous les projets et dans les notes : Ctrl + F.
+- Coller une liste d'activités copiée dans Excel, avec ses durées, ses dates et ses niveaux.
+- **Trouver un créneau…** : les premières périodes où le moyen est libre assez longtemps.
+- Réservation à confirmer : en pointillés, sans créer de conflit.
+- **Tous les moyens** : l'occupation de chaque planning sur un seul écran, avec le premier créneau libre.
+- Liste de gauche allégée : simulation, tous les moyens, journal, sauvegardes, réglages et changement de planning sont réunis dans un **Menu** repliable. **Masquer les colonnes** est maintenant en haut du tableau.
+- Au survol d'une barre : avancement, liens, conflits et notes.
+- Protection des données : bouton pour effacer ce que garde le navigateur, correcteur orthographique désactivé, et une page du wiki qui détaille ce qui est enregistré et où.
+- Corrigé : l'export des jalons portait le nom de l'utilisateur même quand cette option était décochée.
+
 ## 1.0.0
 
 Première version publiée.

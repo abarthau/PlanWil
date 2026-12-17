@@ -19,18 +19,18 @@
   }
   function flatten(doc, raw) {                    // raw : sans toucher aux numéros d'ordre
     const f = new Map();
-    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook);
+    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
     for (const c of doc.resource.closures) f.set('c:' + c.id, { label: c.label, start: c.start, end: c.end });
     for (const m of doc.templates) f.set('m:' + m.id, { name: m.name, color: m.color, tasks: m.tasks, ...(m.kind ? { kind: m.kind } : {}) });
     for (const b of doc.library) f.set('b:' + E.libKey(b), { name: b.name, dur: b.dur, moyen: b.moyen, notes: b.notes, src: b.src, hidden: b.hidden });
     if (!raw) fixOrder(doc.projects);
     for (const p of doc.projects) {
-      const k = 'p:' + p.id + '.'; f.set(k + 'x', 1); f.set(k + 'name', p.name); f.set(k + 'photo', p.photo || ''); f.set(k + 'color', p.color); f.set(k + 'ord', p.ord);
+      const k = 'p:' + p.id + '.'; f.set(k + 'x', 1); f.set(k + 'name', p.name); f.set(k + 'photo', p.photo || ''); f.set(k + 'color', p.color); f.set(k + 'ord', p.ord); f.set(k + 'parent', p.parent || '');
       if (!raw) fixOrder(p.tasks);
       for (const t of p.tasks) {
         const q = 't:' + t.id + '.'; f.set(q + 'x', 1); f.set(q + 'p', p.id); f.set(q + 'parent', t.parent || '');
-        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]);
-        for (const l of t.preds) f.set('l:' + t.id + ':' + l.id, { type: l.type, lag: l.lag });
+        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null);
+        for (const l of t.preds) f.set('l:' + t.id + ':' + l.id, { type: l.type, lag: l.lag, ...(l.off ? { off: true } : {}) });
       }
     }
     return f;
@@ -42,13 +42,13 @@
     for (const [k, v] of a) if (!b.has(k) && isExistence(k)) out.push([k, v, null]);
     return out;
   }
-  const PA = new Set(['x', 'name', 'photo', 'color', 'ord']), TA = new Set(['x', 'p', 'parent', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
+  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
   function materialize(map) {
     const raw = { format: 'planwil', version: 1, resource: { closures: [] }, settings: {}, library: [], templates: [], projects: [] }, P = new Map(), T = new Map(), links = [];
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
     for (const [k, e] of map) {
       const v = e[1]; if (v == null) continue;
-      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.outlook') raw.settings.outlook = v;
+      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.outlook') raw.settings.outlook = v; else if (k === 's.auto') raw.settings.auto = v;
       else if (k[0] === 'm') raw.templates.push({ ...v, id: k.slice(2) });
       else if (k[0] === 'b') raw.library.push(v);
       else if (k[0] === 'c') raw.resource.closures.push({ ...v, id: k.slice(2) });
@@ -85,12 +85,12 @@
     }
     write(changes) { const ts = this.tick(); for (const [k, v] of changes) { const e = [ts, v, this.client]; this.map.set(k, e); this.own.set(k, e); } this.refresh(); }
     /* aperçu du résultat d'une modification, sans l'enregistrer */
-    preview(fn) {
+    preview(fn, hold) {                        // hold : les jalons qui bougent ne repoussent pas le reste
       const d = structuredClone(this.doc), r = fn(d); if (r === false) return null;
-      const cal = E.calendar(d.settings); E.tidyDoc(d); E.propagate(cal, E.all(d)); return d;
+      const cal = E.calendar(d.settings); E.tidyDoc(d); E.propagate(cal, E.all(d), false, hold ? new Map(E.all(this.doc).tasks.map(t => [t.id, t.start])) : null); E.settle(cal, E.all(d)); return d;
     }
-    commit(fn, tag) {
-      const before = flatten(this.doc, true), d = this.preview(fn); if (!d) return false;
+    commit(fn, tag, hold) {
+      const before = flatten(this.doc, true), d = this.preview(fn, hold); if (!d) return false;
       E.archive(this.doc, d);
       const ch = diff(before, flatten(d)); if (!ch.length) return false;
       const was = this.doc, last = this.undoStack[this.undoStack.length - 1], now = Date.now(); this.write(ch.map(c => [c[0], c[2]]));
@@ -128,7 +128,7 @@
   /* ----- dossier partagé ----- */
   /* lignes de journal lues sur le partage : uniquement du texte et des nombres */
   const tx = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', cleanLog = l => (Array.isArray(l) ? l : []).filter(e => e && typeof e === 'object' && typeof e.id === 'string' && Number.isFinite(e.at)).map(e => ({ ...e, user: tx(e.user, 200), text: tx(e.text, 4000) }));
-  const SUB = 'PlanWil-donnees', BAK = 'sauvegardes';
+  const SUB = 'PlanWil-donnees', BAK = 'sauvegardes', AUTO = /^auto-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)(\d\d)\.json$/, autoAt = n => { const [, y, m, d, h, i, s] = AUTO.exec(n).map(Number); return new Date(y, m - 1, d, h, i, s).getTime(); };
   async function readJSON(fh) { const f = await fh.getFile(); return { json: JSON.parse(await f.text()), sig: f.lastModified + ':' + f.size, at: f.lastModified }; }
   async function writeText(dir, name, text) {
     let err; for (let i = 0; i < 5; i++) {
@@ -149,6 +149,41 @@
     }
     if (!n && !mine) throw new Error('Pas de planning PlanWil dans ce dossier.'); return r;
   }
+  /* ----- modèles PowerPoint : sous-dossier « modeles », et fichiers .potx posés à côté du planning ----- */
+  const TPL = 'modeles', isTpl = n => /\.(potx|pptx|potm|pptm)$/i.test(n) && !n.startsWith('~$');
+  async function subOf(dir) { const own = n => n.toLowerCase() === SUB.toLowerCase(); if (own(dir.name)) return dir; let f = null; for await (const [k, h] of dir.entries()) if (h.kind === 'directory' && own(k) && (!f || k === SUB)) f = h; return f; }
+  async function templates(dir) {
+    const out = new Map(), sub = await subOf(dir); for await (const [k, h] of dir.entries()) if (h.kind === 'file' && /\.pot[xm]$/i.test(k) && isTpl(k)) out.set(k, h);
+    if (sub) { try { for await (const [k, h] of (await sub.getDirectoryHandle(TPL)).entries()) if (h.kind === 'file' && isTpl(k)) out.set(k, h); } catch (e) { if (e.name !== 'NotFoundError') throw e; } }
+    return [...out].map(([name, h]) => ({ name, file: () => h.getFile() })).sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+  }
+  async function addTemplate(dir, name, data) { const sub = await subOf(dir); await writeText(await sub.getDirectoryHandle(TPL, { create: true }), name, data); }
+  /* ----- éléments communs à plusieurs plannings -----
+     Un arrêt garde son identifiant en passant d'un planning à l'autre : le partager de nouveau le met à jour, sans doublon. */
+  const perKey = c => [E.plain(c.label), c.start, c.end].join('|');
+  /* arrêts de d qui viennent du planning src et y ont été supprimés depuis */
+  const goneFrom = (src, d) => d.resource.closures.filter(c => { const e = src.map.get('c:' + c.id); return e && e[1] === null; });
+  /* Copie dans d les éléments choisis de src ; renvoie la liste de ce qui change. pick : { closures: [identifiants], gone, logo, week, templates, library } */
+  function copyShared(src, d, pick) {
+    const s = src.doc, R = d.resource, out = [], n = (k, a, b) => k && out.push(k > 1 ? `${k} ${b}` : `1 ${a}`), cp = x => structuredClone(x); let add = 0, up = 0, del = 0;
+    for (const c of s.resource.closures) {
+      if (!(pick.closures || []).includes(c.id)) continue; const o = R.closures.find(k => k.id === c.id);
+      if (o) { if (!same([o.label, o.start, o.end], [c.label, c.start, c.end])) { Object.assign(o, c); up++; } }
+      else if (!R.closures.some(k => perKey(k) === perKey(c))) { R.closures.push(cp(c)); add++; }
+    }
+    if (pick.gone) { const g = new Set(goneFrom(src, d).map(c => c.id)); del = g.size; if (del) R.closures = R.closures.filter(c => !g.has(c.id)); }
+    R.closures.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
+    n(add, 'arrêt ajouté', 'arrêts ajoutés'); n(up, 'arrêt modifié', 'arrêts modifiés'); n(del, 'arrêt supprimé', 'arrêts supprimés');
+    if (pick.logo && s.resource.logo && (R.logo !== s.resource.logo || R.brand !== s.resource.brand)) { R.logo = s.resource.logo; R.brand = s.resource.brand; out.push('logo'); }
+    if (pick.week && !(same([...d.settings.workdays].sort(), [...s.settings.workdays].sort()) && d.settings.holidays === s.settings.holidays)) { d.settings.workdays = [...s.settings.workdays]; d.settings.holidays = s.settings.holidays; out.push('semaine de travail'); }
+    if (pick.templates) {
+      let k = 0; for (const m of s.templates) { const i = d.templates.findIndex(x => x.id === m.id || ((x.kind || '') === (m.kind || '') && E.plain(x.name) === E.plain(m.name))), x = i < 0 ? cp(m) : { ...cp(m), id: d.templates[i].id }; if (i < 0) d.templates.push(x); else if (same(d.templates[i], x)) continue; else d.templates[i] = x; k++; } n(k, 'modèle', 'modèles');
+    }
+    if (pick.library) {
+      const have = new Set(E.library(d).map(E.libKey)); let k = 0; for (const b of E.library(s)) if (!b.hidden && !have.has(E.libKey(b))) { have.add(E.libKey(b)); d.library.push({ name: b.name, dur: b.dur, moyen: b.moyen, notes: b.notes, src: b.src[0] || '', hidden: false }); k++; } n(k, 'activité enregistrée', 'activités enregistrées');
+    }
+    return out;
+  }
   class Share {
     constructor({ dir, replica, user, cache, onChange, onStatus, onPresence, agenda }) {
       Object.assign(this, { dir, r: replica, user, cache, onChange, onStatus, onPresence, agenda }); this.here = null; this.beatAt = 0; this.peers = new Map(); this.logs = new Map(); replica.user = user; this.sigs = new Map(); this.users = new Map(); this.dirty = false; this.rev = 0; this.n = 0; this.file = 'poste-' + replica.client + '.json';
@@ -159,9 +194,9 @@
       if (!this.sub) { const found = []; for await (const [n, h] of this.dir.entries()) if (h.kind === 'directory' && own(n)) found.push(h); this.sub = found.find(h => h.name !== SUB) || found[0] || await this.dir.getDirectoryHandle(SUB, { create: true }); }
       const c = await this.cache.load(); if (c) { this.r.merge(c.data && c.log ? c.data : c, this.r.client); this.r.mergeLog(c.log); this.dirty = true; }
       await this.sync(); if (this.error) throw this.error;
-      this.timer = setInterval(() => this.sync(), 4000); this.daily = setInterval(() => this.backup(), 3600000); this.backup();
+      this.timer = setInterval(() => this.sync(), 4000); this.daily = setInterval(() => this.backup(), 3600000); this.backup(); this.autoFrom = Date.now(); this.autoT = setInterval(() => this.autosave(), 20000);
     }
-    close() { clearInterval(this.timer); clearInterval(this.daily); clearTimeout(this.soon); this.closed = true; return this.leave(); }
+    close() { clearInterval(this.timer); clearInterval(this.daily); clearInterval(this.autoT); clearTimeout(this.soon); this.closed = true; return this.leave(); }
     touched() { this.dirty = true; this.rev++; this.cache.save({ data: this.r.ownData(), log: this.r.log }); clearTimeout(this.soon); this.soon = setTimeout(() => this.sync(), 250); this.onStatus('saving'); }
     sync() {                                      // une seule synchronisation à la fois
       if (this.busy) { this.again = true; return this.busy; }
@@ -233,11 +268,29 @@
     }
     journal() { return [...this.logs.values()].flat().concat(this.r.log).sort((a, b) => b.at - a.at); }
     /* copie complète avant une opération importante ; les 20 dernières sont conservées */
-    async snapshot() {
+    async snapshot(why = 'simulation') {
       const d = await this.sub.getDirectoryHandle(BAK, { create: true }), n = new Date(), z = x => String(x).padStart(2, '0'), names = [];
-      await writeText(d, `planning-avant-simulation-${E.toISO(E.today())}-${z(n.getHours())}${z(n.getMinutes())}${z(n.getSeconds())}.json`, JSON.stringify(this.r.doc, null, 1));
-      for await (const [k] of d.entries()) if (k.startsWith('planning-avant-simulation-')) names.push(k); names.sort(); for (const k of names.slice(0, -20)) await d.removeEntry(k);
+      await writeText(d, `planning-avant-${why}-${E.toISO(E.today())}-${z(n.getHours())}${z(n.getMinutes())}${z(n.getSeconds())}.json`, JSON.stringify(this.r.doc, null, 1));
+      for await (const [k] of d.entries()) if (k.startsWith(`planning-avant-${why}-`)) names.push(k); names.sort(); for (const k of names.slice(0, -20)) await d.removeEntry(k);
     }
+    /* Copie automatique, si le planning a changé. Un seul poste la fait : celui qui voit le premier que la dernière est assez ancienne. */
+    async autosave(now) {
+      const a = this.r.doc.settings.auto, rev = () => { let m = 0; for (const e of this.r.map.values()) m = Math.max(m, e[0]); return m; }; if (this.closed || this.autoBusy || (!now && (!a || !a.min || this.error || Date.now() - this.autoFrom < a.min * 6e4 || this.autoRev === rev()))) return false; this.autoBusy = true;
+      try {
+        const d = await this.sub.getDirectoryHandle(BAK, { create: true }), l = []; for await (const [k, h] of d.entries()) if (h.kind === 'file' && AUTO.test(k)) l.push([k, h]); l.sort((x, y) => x[0] < y[0] ? -1 : 1);
+        const last = l[l.length - 1], at = last ? autoAt(last[0]) : 0, body = JSON.stringify(this.r.doc), v = rev(); if (!now && last && Math.abs(Date.now() - at) < a.min * 6e4) { this.autoFrom = at; return false; }
+        if (last) { try { const { saved, ...o } = (await readJSON(last[1])).json; if (JSON.stringify(o) === body) { this.autoRev = v; return now ? 'same' : false; } } catch (e) { /* illisible : on en refait une */ } }
+        const n = new Date(), z = x => String(x).padStart(2, '0'), name = `auto-${n.getFullYear()}-${z(n.getMonth() + 1)}-${z(n.getDate())}-${z(n.getHours())}${z(n.getMinutes())}${z(n.getSeconds())}.json`;
+        await writeText(d, name, JSON.stringify({ ...this.r.doc, saved: { by: this.user, at: Date.now() } })); this.autoRev = v; this.autoFrom = Date.now(); if (!l.some(x => x[0] === name)) l.push([name]); for (const [k] of l.slice(0, -(a ? a.keep : 20))) await d.removeEntry(k); return true;
+      } catch (e) { if (now) throw e; console.warn('sauvegarde automatique', e); return false; } finally { this.autoBusy = false; }
+    }
+    /* Toutes les copies du dossier, les plus récentes d'abord. kind : auto, day, ou la raison d'une copie « avant… » */
+    async backups() {
+      const out = []; let d; try { d = await this.sub.getDirectoryHandle(BAK); } catch (e) { if (e.name === 'NotFoundError') return out; throw e; }
+      for await (const [name, h] of d.entries()) { if (h.kind !== 'file') continue; const m = /^planning-avant-([a-z-]+?)-\d{4}-/.exec(name), kind = AUTO.test(name) ? 'auto' : /^planning-\d{4}-\d\d-\d\d\.json$/.test(name) ? 'day' : m ? m[1] : null; if (kind) out.push({ name, kind, h, at: kind === 'auto' ? autoAt(name) : (await h.getFile()).lastModified }); }
+      return out.sort((a, b) => b.at - a.at);
+    }
+    async readBackup(b) { const { json } = await readJSON(b.h), by = json && json.saved && tx(json.saved.by, 200); return { doc: E.normalize(json), by: by || '' }; }
     lastEdit() { let b = null; for (const [c, u] of this.users) if (!b || u.at > b.at) b = { ...u, me: c === this.r.client }; return b; }
     async backup() {                              // une copie complète par jour, 30 conservées
       try {
@@ -253,9 +306,10 @@
   /* ----- mémoire du navigateur (dossier choisi, modifications en attente) ----- */
   const idb = {
     db() { return this._p || (this._p = new Promise((ok, ko) => { const q = indexedDB.open('planwil', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); })); },
+    async wipe() { try { const d = await this.db(); await new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = ok; t.onerror = () => ko(t.error); }); this.closed = true; return true; } catch (e) { return false; } },
     async get(k) { try { const d = await this.db(); return await new Promise((ok, ko) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); }); } catch (e) { return undefined; } },
-    async set(k, v) { try { const d = await this.db(); await new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => ko(t.error); }); return true; } catch (e) { console.warn('idb', e); return false; } }
+    async set(k, v) { if (this.closed) return false; try { const d = await this.db(); await new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => ko(t.error); }); return true; } catch (e) { console.warn('idb', e); return false; } }
   };
-  const api = { flatten, diff, materialize, Replica, Share, readOnly, idb, SUB };
+  const api = { flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Store = api;
 })(this);

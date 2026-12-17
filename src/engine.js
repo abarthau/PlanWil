@@ -43,13 +43,15 @@
 
   const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
   const emptyDoc = () => ({ format: 'planwil', version: 1, resource: { name: 'Moyen partagé', photo: '', logo: '', brand: true, closures: [] },
-    settings: { workdays: [0, 1, 2, 3, 4], holidays: true, outlook: false }, library: [], templates: [], projects: [] });
+    settings: { workdays: [0, 1, 2, 3, 4], holidays: true, outlook: false, auto: { min: 10, keep: 20 } }, library: [], templates: [], projects: [] });
 
   /* Photo : petite image intégrée au planning, ou rien */
   const photo = s => typeof s === 'string' && s.length < 90000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
 
   const arr = x => Array.isArray(x) ? x.filter(o => o && typeof o === 'object') : [], str = (x, d) => typeof x === 'string' ? x || d : typeof x === 'number' ? String(x) : d;
   /* Remet d'aplomb un document lu sur disque : chaque valeur est ramenée au type attendu, car le fichier a pu être modifié ou abîmé. Lève une erreur s'il n'est pas reconnaissable. */
+  /* Sauvegarde automatique : toutes les min minutes (0 : jamais), keep copies gardées */
+  const autoOf = a => { const n = (v, lo, hi, d) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; return { min: n(a && a.min, 0, 480, 10), keep: n(a && a.keep, 1, 200, 20) }; };
   function normalize(raw) {
     if (!raw || raw.format !== 'planwil' || !Array.isArray(raw.projects)) throw new Error('Ce fichier n’est pas un planning PlanWil.');
     if (raw.version > 1) throw new Error('Ce planning a été créé avec une version plus récente de PlanWil.');
@@ -59,7 +61,7 @@
     doc.resource.closures = arr(r.closures).filter(c => fromISO(c.start) != null && fromISO(c.end) != null)
       .map(c => ({ id: str(c.id, uid()), label: str(c.label, ''), start: c.start, end: c.end < c.start ? c.start : c.end }));
     if (Array.isArray(s.workdays)) { const w = [...new Set(s.workdays)].filter(x => Number.isInteger(x) && x >= 0 && x <= 6); if (w.length) doc.settings.workdays = w; }
-    doc.settings.holidays = s.holidays !== false; doc.settings.outlook = s.outlook === true;
+    doc.settings.holidays = s.holidays !== false; doc.settings.outlook = s.outlook === true; doc.settings.auto = autoOf(s.auto);
     const seen = new Set();
     for (const b of arr(raw.library)) {
       const e = { name: str(b.name, '').trim(), dur: Math.min(2000, Math.max(0, Math.round(+b.dur) || 0)), moyen: !!b.moyen, notes: str(b.notes, ''), src: str(b.src, ''), hidden: !!b.hidden };
@@ -68,25 +70,40 @@
     doc.library.sort((a, b) => libKey(a) < libKey(b) ? -1 : 1);
     doc.templates = arr(raw.templates).map(cleanTemplate).filter(Boolean).sort((a, b) => plain(a.name) < plain(b.name) ? -1 : plain(a.name) > plain(b.name) ? 1 : a.id < b.id ? -1 : 1);
     const t0 = toISO(today());
-    doc.projects = arr(raw.projects).map((p, i) => ({ id: str(p.id, uid()), name: str(p.name, 'Projet'), photo: photo(p.photo), color: Number.isInteger(p.color) ? p.color : i, ...(Number.isFinite(p.ord) ? { ord: p.ord } : {}),
+    doc.projects = arr(raw.projects).map((p, i) => ({ id: str(p.id, uid()), name: str(p.name, 'Projet'), photo: photo(p.photo), color: Number.isInteger(p.color) ? p.color : i, parent: str(p.parent, ''), ...(Number.isFinite(p.ord) ? { ord: p.ord } : {}),
       tasks: arr(p.tasks).map(t => ({ id: str(t.id, uid()), name: str(t.name, ''), start: fromISO(t.start) != null ? t.start : t0,
-        dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, done: Math.min(100, Math.max(0, +t.done || 0)), notes: str(t.notes, ''), parent: str(t.parent, ''), ...(Number.isFinite(t.ord) ? { ord: t.ord } : {}),
-        preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)) })) })) }));
+        dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, done: Math.min(100, Math.max(0, +t.done || 0)), notes: str(t.notes, ''), parent: str(t.parent, ''), ...milOf(t), ...(t.prov === true ? { prov: true } : {}), ...(Number.isFinite(t.prob) ? { prob: Math.min(100, Math.max(0, Math.round(t.prob))) } : {}), ...(Number.isFinite(t.ord) ? { ord: t.ord } : {}),
+        preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)), ...(l.off === true ? { off: true } : {}) })) })) }));
     tidyDoc(doc);
     return doc;
   }
 
   /* ----- macro-activités -----
-     Une activité qui a des sous-activités (champ parent, un seul niveau) est une macro : ses dates, sa durée
-     et son avancement découlent d'elles. Un lien posé sur une macro vaut pour toutes ses sous-activités. */
+     Une activité qui a des sous-activités (champ parent, MAXL niveaux au plus) est une macro : ses dates, sa durée
+     et son avancement découlent d'elles. Un lien posé sur une macro vaut pour tout ce qu'elle contient. */
+  const MAXL = 5;
   const kids = (p, id) => p.tasks.filter(t => t.parent === id);
+  /* tout ce que contient une macro, à tous les niveaux ; leaves : seulement les activités sans sous-activité */
+  const desc = (p, id) => { const ch = index(p).ch, out = [], add = k => (ch.get(k) || []).forEach(t => { out.push(t); add(t.id); }); add(id); return out; };
+  const leaves = (p, id) => { const ix = index(p), t = ix.by.get(id); return t && ix.ch.has(id) ? ix.leaves(t) : []; };
+  const ups = (p, t) => index(p).ups(t);           // macros qui contiennent t, de la plus proche à la plus haute
+  const level = (p, t) => ups(p, t).length + 1;    // 1 : le plus haut
+  const height = (p, id) => { const ch = index(p).ch, h = k => 1 + Math.max(0, ...(ch.get(k) || []).map(t => h(t.id))); return h(id); };   // nombre de niveaux, elle comprise
+  /* ----- jalons : activités de durée 0, d'entrée (in : ce que le projet reçoit) ou de sortie (out : ce qu'il livre) -----
+     Tant que le type n'est pas choisi (champ mil), il se déduit : sans prédécesseur, c'est une entrée.
+     prob : probabilité de tenir la date, de 0 à 100 %, absente si elle n'est pas renseignée.
+     sym : symbole, « :nom » pour un dessin fourni, sinon un emoji ou deux caractères. */
+  const symOf = x => typeof x === 'string' && x.length <= 24 ? x.replace(/[\u0000-\u001f<>]/g, '').trim() : '', milOf = t => ({ ...(t.mil === 'in' || t.mil === 'out' ? { mil: t.mil } : {}), ...(symOf(t.sym) ? { sym: symOf(t.sym) } : {}) }), milKind = t => t.mil || (t.preds.length ? 'out' : 'in');
+  /* ----- sous-projets : un projet peut en contenir d'autres (champ parent), sur un seul niveau ----- */
+  const subs = (doc, p) => doc.projects.filter(q => q.parent === p.id), fam = (doc, p) => [p, ...subs(doc, p)];
   function index(p) {
     const by = new Map(p.tasks.map(t => [t.id, t])), ch = new Map();
     for (const t of p.tasks) if (t.parent && by.has(t.parent)) { if (!ch.has(t.parent)) ch.set(t.parent, []); ch.get(t.parent).push(t); }
-    return { by, ch, up: t => t.parent ? by.get(t.parent) : undefined };
+    const up = t => t.parent ? by.get(t.parent) : undefined;
+    return { by, ch, up, ups: t => { const o = []; for (let u = up(t); u && o.length < 50 && !o.includes(u); u = up(u)) o.push(u); return o; }, leaves: t => { const o = [], add = x => { for (const c of ch.get(x.id) || []) if (ch.has(c.id)) add(c); else o.push(c); }; add(t); return o; } };
   }
   function deps(ix, t) {                           // ce dont dépendent les dates d'une activité
-    const out = t.preds.map(l => l.id), u = ix.up(t); if (u) for (const l of u.preds) out.push(l.id);
+    const out = t.preds.map(l => l.id); for (const u of ix.ups(t)) for (const l of u.preds) out.push(l.id);
     for (const c of ix.ch.get(t.id) || []) out.push(c.id); return out.filter(id => ix.by.has(id));
   }
   function topo(p) {
@@ -116,16 +133,24 @@
      que les liens entre projets sont pris en compte. */
   const all = doc => ({ tasks: doc.projects.flatMap(p => p.tasks) });
   /* Activités qui ne peuvent pas précéder celle-ci, sous peine de boucle */
-  function blocked(p, id) { const out = new Set([id]); for (const x of [id, ...kids(p, id).map(t => t.id)]) { out.add(x); successors(p, x).forEach(y => out.add(y)); } return out; }
-  /* Remet le planning d'aplomb : un seul niveau, liens valides, sous-activités rangées sous leur macro */
+  function blocked(p, id) { const out = new Set([id]); for (const x of [id, ...desc(p, id).map(t => t.id)]) { out.add(x); successors(p, x).forEach(y => out.add(y)); } return out; }
+  /* Retire les liens sans effet : vers rien, vers soi-même, en double, ou entre une macro et ce qu'elle contient */
+  function cleanLinks(doc) {
+    const G = all(doc), ix = index(G), up = new Map(G.tasks.map(t => [t.id, ix.ups(t).map(u => u.id)]));
+    for (const t of G.tasks) t.preds = t.preds.filter((l, i, a) => ix.by.has(l.id) && l.id !== t.id && !up.get(t.id).includes(l.id) && !up.get(l.id).includes(t.id) && a.findIndex(x => x.id === l.id) === i);
+  }
+  /* Remet le planning d'aplomb : niveaux, liens valides, sous-activités rangées sous leur macro, sous-projets sous leur projet */
   function tidyDoc(doc) {
     for (const p of doc.projects) {
       const by = new Map(p.tasks.map(t => [t.id, t])), up = new Map(p.tasks.map(t => [t.id, t.parent && by.has(t.parent) ? t.parent : '']));
-      for (const t of p.tasks) { let r = up.get(t.id); const seen = new Set([t.id]); while (r && up.get(r) && !seen.has(r)) { seen.add(r); r = up.get(r); } t.parent = r && seen.has(r) ? '' : r; }
-      const ch = index(p).ch; p.tasks = p.tasks.filter(t => !t.parent).flatMap(t => [t, ...(ch.get(t.id) || [])]);
+      const ring = p.tasks.filter(t => { const seen = new Set(); let r = up.get(t.id); while (r && r !== t.id && !seen.has(r)) { seen.add(r); r = up.get(r); } return r === t.id; }); ring.forEach(t => up.set(t.id, ''));      // deux collègues ont pu ranger A dans B et B dans A
+      for (const t of p.tasks) { const a = []; let r = up.get(t.id); while (r) { a.push(r); r = up.get(r); } t.parent = a[Math.max(0, a.length - MAXL + 1)] || ''; }
+      const ch = index(p).ch, out = [], add = t => { out.push(t); (ch.get(t.id) || []).forEach(add); }; p.tasks.filter(t => !t.parent).forEach(add); p.tasks = out;
     }
-    const G = all(doc), by = new Map(G.tasks.map(t => [t.id, t]));
-    for (const t of G.tasks) t.preds = t.preds.filter((l, i, a) => by.has(l.id) && l.id !== t.id && l.id !== t.parent && by.get(l.id).parent !== t.id && a.findIndex(x => x.id === l.id) === i);
+    { const by = new Map(doc.projects.map(p => [p.id, p])), up = new Map(doc.projects.map(p => [p.id, p.parent && p.parent !== p.id && by.has(p.parent) ? p.parent : '']));
+      for (const p of doc.projects) { const seen = new Set([p.id]); let r = up.get(p.id); while (r && up.get(r) && !seen.has(r)) { seen.add(r); r = up.get(r); } p.parent = r && !seen.has(r) ? r : ''; }
+      doc.projects = doc.projects.filter(p => !p.parent).flatMap(p => [p, ...doc.projects.filter(q => q.parent === p.id)]); }
+    cleanLinks(doc); const G = all(doc), by = new Map(G.tasks.map(t => [t.id, t]));
     while (hasLoop(G)) {                            // deux collègues ont pu créer une boucle à deux : on retire un seul de ses liens, le même sur tous les postes
       const ok = new Set(topo(G)), core = new Set(G.tasks.filter(t => !ok.has(t))), ix = index(G);
       for (let again = true; again;) { again = false; const used = new Set(); core.forEach(t => deps(ix, t).forEach(id => used.add(id))); core.forEach(t => { if (!used.has(t.id)) { core.delete(t); again = true; } }); }
@@ -146,27 +171,30 @@
     return t.dur === 0 ? cal.add(e, l.lag) : cal.add(cal.next(e + 1), l.lag);
   }
   function earliest(cal, p, t, ix) {
-    ix = ix || index(p); let min = null, by = null; const u = ix.up(t);
-    for (const l of u ? t.preds.concat(u.preds) : t.preds) { const q = ix.by.get(l.id); if (!q) continue; const m = linkMin(cal, q, t, l); if (min == null || m > min) { min = m; by = q; } }
+    ix = ix || index(p); let min = null, by = null;
+    for (const l of [t, ...ix.ups(t)].flatMap(u => u.preds)) { const q = ix.by.get(l.id); if (!q || l.off) continue; const m = linkMin(cal, q, t, l); if (min == null || m > min) { min = m; by = q; } }
     return { min, by };
   }
   /* Nombre signé de jours ouvrés entre deux jours ouvrés */
   const shift = (cal, a, b) => b >= a ? cal.count(a, b) - 1 : 1 - cal.count(b, a);
-  /* Repousse les successeurs qui ne respectent plus leurs liens ; n'avance jamais rien (sauf tighten : vrai, ou l'ensemble des activités concernées). */
-  function propagate(cal, p, tighten) {
+  /* hold (débuts d'avant, par identifiant) : un jalon qui a bougé ne repousse rien ; les liens qu'il ne respecte plus sont mis en attente (off).
+     Repousse les successeurs qui ne respectent plus leurs liens ; n'avance jamais rien (sauf tighten : vrai, ou l'ensemble des activités concernées). */
+  function propagate(cal, p, tighten, hold) {
     const ix = index(p), first = new Map(); let moved = 0;
-    for (const [id, c] of ix.ch) first.set(id, Math.min(...c.map(t => cal.next(S(t)))));
+    const shifted = q => !q.dur && hold.has(q.id) && hold.get(q.id) !== q.start, cause = q => ix.ch.has(q.id) ? ix.leaves(q).some(x => shifted(x) && S(x) >= E(cal, q)) : shifted(q);
+    for (const id of ix.ch.keys()) if (ix.by.has(id)) first.set(id, Math.min(...ix.leaves(ix.by.get(id)).map(t => cal.next(S(t)))));
     for (const t of topo(p)) {
       const c = ix.ch.get(t.id);
       if (c) {                                     // macro : tout découle des sous-activités
-        const a = Math.min(...c.map(S)), b = Math.max(...c.map(x => E(cal, x))), w = c.reduce((n, x) => n + x.dur, 0);
+        const a = Math.min(...c.map(S)), b = Math.max(...c.map(x => E(cal, x))), lv = ix.leaves(t), w = lv.reduce((n, x) => n + x.dur, 0);
         t.start = toISO(a); t.dur = Math.max(1, cal.count(a, b)); t.moyen = false;
-        t.done = w ? Math.round(c.reduce((n, x) => n + x.dur * x.done, 0) / w) : 0; continue;
+        t.done = w ? Math.round(lv.reduce((n, x) => n + x.dur * x.done, 0) / w) : 0; continue;
       }
-      let s = cal.next(S(t)); const { min } = earliest(cal, p, t, ix), u = ix.up(t);
+      let s = cal.next(S(t)); if (hold) for (const u of [t, ...ix.ups(t)]) for (const l of u.preds) { const q = ix.by.get(l.id); if (q && !l.off && linkMin(cal, q, t, l) > s && cause(q)) l.off = true; }
+      const { min } = earliest(cal, p, t, ix), u = ix.ups(t).find(x => x.preds.length);
       if (tighten && t.done === 0 && (tighten === true || tighten.has(t.id))) {
         if (t.preds.length && min != null) s = min;
-        else if (u && u.preds.length) { const m = earliest(cal, p, u, ix).min, f = first.get(u.id); if (m != null && m < f) s = cal.add(s, shift(cal, f, m)); }   // le groupe avance d'un bloc
+        else if (u) { const m = earliest(cal, p, u, ix).min, f = first.get(u.id); if (m != null && m < f) s = cal.add(s, shift(cal, f, m)); }   // le groupe avance d'un bloc
       }
       if (min != null && s < min) s = min;
       const iso = toISO(s); if (iso !== t.start) { t.start = iso; moved++; }
@@ -174,6 +202,10 @@
     return moved;
   }
 
+  /* Un lien en attente redevient normal dès que les dates le respectent de nouveau */
+  function settle(cal, p) {
+    const ix = index(p); for (const u of p.tasks) for (const l of u.preds) { const q = l.off && ix.by.get(l.id); if (q && (ix.ch.has(u.id) ? ix.leaves(u) : [u]).every(t => linkMin(cal, q, t, l) <= S(t))) delete l.off; }
+  }
   function span(cal, p) {
     if (!p.tasks.length) return null;
     let a = Infinity, b = -Infinity;
@@ -185,15 +217,16 @@
   /* Réservations du moyen, par ordre chronologique */
   function bookings(cal, doc) {
     const out = [];
-    for (const p of doc.projects) for (const t of p.tasks) if (t.moyen && t.dur > 0) out.push({ p, t, start: S(t), end: E(cal, t) });
+    for (const p of doc.projects) for (const t of p.tasks) if (t.moyen && t.dur > 0) out.push({ p, t, start: S(t), end: E(cal, t), prov: !!t.prov });
     return out.sort((a, b) => a.start - b.start || a.end - b.end);
   }
   const closuresOf = doc => doc.resource.closures.map(c => ({ c, start: fromISO(c.start), end: fromISO(c.end) })).sort((a, b) => a.start - b.start);
 
-  /* Conflits : deux projets différents sur le moyen le même jour ouvré, ou moyen indisponible. */
-  function conflicts(cal, doc) {
+  /* Conflits : deux projets différents sur le moyen le même jour ouvré, ou moyen indisponible.
+     Une réservation à confirmer (champ prov) n'en crée pas : ses chevauchements sont donnés à part, avec soft. */
+  function conflicts(cal, doc, soft) {
     const bk = bookings(cal, doc), out = [];
-    const push = (a, b, c, s, e) => { s = cal.next(s); if (s > e) return; e = cal.prev(e); out.push({ key: a.t.id + '|' + (b ? b.t.id : c.id), a, b, closure: c, start: s, end: e, days: cal.count(s, e) }); };
+    const push = (a, b, c, s, e) => { if ((a.prov || !!(b && b.prov)) !== !!soft) return; s = cal.next(s); if (s > e) return; e = cal.prev(e); out.push({ key: a.t.id + '|' + (b ? b.t.id : c.id), a, b, closure: c, start: s, end: e, days: cal.count(s, e) }); };
     for (let i = 0; i < bk.length; i++) for (let j = i + 1; j < bk.length && bk[j].start <= bk[i].end; j++)
       if (bk[i].p !== bk[j].p) push(bk[i], bk[j], null, bk[j].start, Math.min(bk[i].end, bk[j].end));
     for (const k of closuresOf(doc)) for (const b of bk) if (b.start <= k.end && k.start <= b.end) push(b, null, k.c, Math.max(b.start, k.start), Math.min(b.end, k.end));
@@ -206,6 +239,52 @@
     let s = cal.next(from), again = true;
     while (again) { again = false; const e = cal.end(s, t.dur); for (const b of busy) if (b.start <= e && s <= b.end) { s = cal.next(b.end + 1); again = true; break; } }
     return s;
+  }
+
+  /* Créneaux libres du moyen assez longs pour dur jours ouvrés, à partir d'un jour. but : activité à ignorer (celle que l'on déplace) ; firm : ignorer les réservations à confirmer.
+     Chaque créneau : start, end (null : libre ensuite), days (longueur en jours ouvrés, null si sans fin). */
+  function slots(cal, doc, dur, from, { n = 5, but, firm } = {}) {
+    const busy = bookings(cal, doc).filter(b => b.t.id !== but && !(firm && b.prov)).concat(closuresOf(doc)).sort((a, b) => a.start - b.start), out = []; let s = cal.next(from); dur = Math.max(1, dur);
+    for (const b of busy) { if (b.end < s) continue; if (b.start > s) { const e = cal.prev(b.start - 1), k = e >= s ? cal.count(s, e) : 0; if (k >= dur) { out.push({ start: s, end: e, days: k }); if (out.length >= n) return out; } } s = cal.next(b.end + 1); }
+    out.push({ start: s, end: null, days: null }); return out;
+  }
+
+  /* ----- liste collée depuis un tableur -----
+     Une ligne par activité. Les colonnes sont reconnues à leur titre, sinon à leur contenu. Le niveau vient des cellules vides ou des espaces devant le nom. */
+  function cells(text) {                           // cellules séparées par des tabulations (ou des points-virgules) ; guillemets comme dans Excel
+    text = String(text).replace(/\r\n?/g, '\n'); const sep = text.includes('\t') ? '\t' : /^[^\n]*;/m.test(text) ? ';' : '\t', rows = [[]]; let c = '', q = false;
+    for (let i = 0; i < text.length; i++) { const x = text[i]; if (q) { if (x === '"') { if (text[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; } else if (x === '"' && c === '' && text.indexOf('"', i + 1) > 0) q = true; else if (x === sep) { rows[rows.length - 1].push(c); c = ''; } else if (x === '\n') { rows[rows.length - 1].push(c); c = ''; rows.push([]); } else c += x; }
+    rows[rows.length - 1].push(c); return rows.filter(r => r.some(x => x.trim()));
+  }
+  const readDate = s => { s = String(s).trim(); let m = /^(\d{4})-(\d\d?)-(\d\d?)(?:[ T].*)?$/.exec(s); const z = x => String(x).padStart(2, '0'); if (m) return fromISO(`${m[1]}-${z(m[2])}-${z(m[3])}`); m = /^(?:[a-zé]+\.? )?(\d\d?)[/.-](\d\d?)[/.-](\d{4}|\d\d)$/i.exec(s); if (m) return fromISO(`${m[3].length === 2 ? '20' + m[3] : m[3]}-${z(m[2])}-${z(m[1])}`);
+    m = /^(?:[a-zé]+\.? )?(\d\d?)(?:er)? ([a-zéû]+)\.?,? (\d{4})$/i.exec(s); if (!m) return null; const k = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec'].findIndex(x => plain(m[2]).startsWith(x)); return k < 0 ? null : fromISO(`${m[3]}-${z(k + 1)}-${z(m[1])}`); };
+  const readNum = s => { const m = /^(\d+(?:[.,]\d+)?) ?(?:j|jrs?|jours?(?: ouvrés?)?|d|days?)?\.?$/i.exec(String(s).trim().replace(/\u00a0/g, ' ')); return m ? Math.ceil(+m[1].replace(',', '.')) : null; };
+  const yes = s => /^(oui|o|x|1|vrai|true|yes|✓|✔)$/i.test(String(s).trim());
+  function parseList(text, max = 500) {
+    const R = cells(text); if (!R.length) return { rows: [], cols: {}, cut: 0 }; const W = Math.max(...R.map(r => r.length)), K = [['name', /^(activites?|taches?|noms?|libelles?|designation|sous taches?|etapes?|task( name)?|name|nom de la tache)$/], ['dur', /^(durees?|jours|nb jours|duree \(.*|jours ouvres|duration)/], ['start', /^(debut|date de debut|start( date)?|date debut)$/], ['end', /^(fin|date de fin|end( date)?|finish|date fin)$/], ['done', /^(avancement|% ?(acheve|fait|complete)|fait|progres)/], ['notes', /^(notes?|commentaires?|remarques?)$/], ['moyen', /^(moyen|occupe|machine)/], ['level', /^(niveau|level|niveau hierarchique)$/]];
+    let C = {}; const head = R[0].map(plain); for (const [k, re] of K) { const i = head.findIndex((h, j) => re.test(h) && !Object.values(C).includes(j)); if (i >= 0) C[k] = i; } const titled = C.name != null || Object.keys(C).length > 1, L = titled ? R.slice(1) : R; if (!titled) C = {};
+    if (C.name == null || !titled) {                // sans titres : d'après le contenu de chaque colonne
+      const col = i => L.map(r => (r[i] || '').trim()).filter(Boolean), all = (i, f) => { const v = col(i); return v.length > 0 && v.every(f); }, used = new Set(Object.values(C)), left = Array.from({ length: W }, (_, i) => i).filter(i => !used.has(i) && col(i).length);
+      const txt = left.filter(i => !all(i, x => readNum(x) != null) && !all(i, x => readDate(x) != null)); if (C.name == null && txt.length) C.name = txt[0];
+      if (!titled) for (const i of left) { if (i === C.name) continue; if (all(i, x => readDate(x) != null)) { if (C.start == null) C.start = i; else if (C.end == null) C.end = i; } else if (C.dur == null && all(i, x => readNum(x) != null)) C.dur = i; else if (C.moyen == null && all(i, x => yes(x) || /^(non|n|0|faux|false|no)$/i.test(x)) && i > C.name) C.moyen = i; }
+    }
+    if (C.name == null) return { rows: [], cols: C, cut: 0 };
+    // plan en escalier : le nom est dans la première, la deuxième ou la troisième colonne selon son niveau
+    const taken = new Set(Object.entries(C).filter(([k]) => k !== 'name').map(x => x[1])), stair = []; for (let i = C.name; i < W && !taken.has(i); i++) stair.push(i); const steps = !titled && stair.length > 1 && L.every(r => stair.filter(i => (r[i] || '').trim()).length <= 1), rows = []; let cut = 0;
+    const raw = L.map(r => { const at = steps ? stair.find(i => (r[i] || '').trim()) : C.name, s = at == null ? '' : r[at] || '', sp = /^[ \u00a0]*/.exec(s)[0].length; return { r, name: s.replace(/\s+/g, ' ').trim(), k: steps && at != null ? stair.indexOf(at) : sp }; }).filter(x => x.name), by = [...new Set(raw.map(x => x.k))].sort((a, b) => a - b);
+    for (const x of raw) {
+      if (rows.length >= max) { cut++; continue; } const g = k => C[k] == null ? '' : x.r[C[k]] || '', lv = C.level != null ? Math.max(0, (readNum(g('level')) || 1) - 1) : by.indexOf(x.k), s = readDate(g('start')), e = readDate(g('end')), d = readNum(g('dur')), dn = /^(\d+(?:[.,]\d+)?) ?%?$/.exec(g('done').trim());
+      rows.push({ name: x.name.slice(0, 300), level: Math.min(MAXL - 1, lv, rows.length ? rows[rows.length - 1].level + 1 : 0), dur: d, start: s, end: e != null && s != null && e < s ? null : e, moyen: yes(g('moyen')), done: dn ? Math.min(100, Math.round(+dn[1].replace(',', '.') * (!/%/.test(g('done')) && /[.,]/.test(dn[1]) && +dn[1].replace(',', '.') <= 1 ? 100 : 1))) : 0, notes: g('notes').trim() });
+    } return { rows, cols: C, cut };
+  }
+  /* Activités à ajouter à un projet, d'après une liste lue. from : premier jour ; chain : chacune suit la précédente du même niveau ; top : niveau d'arrivée (0 : le plus haut) */
+  function fromList(cal, rows, { from, chain, parent = '', top = 0, moyen, dur = 5 } = {}) {
+    const out = [], st = [], dated = rows.some(r => r.start != null || r.end != null); let at = cal.next(from);      // sans date, dans une liste datée : à la suite de la ligne du dessus
+    rows.forEach((r, i) => {
+      const lv = Math.min(r.level, MAXL - 1 - top); st.length = Math.min(st.length, lv); const par = st.length ? st[st.length - 1].id : parent, mac = rows[i + 1] && rows[i + 1].level > r.level && lv < MAXL - 1 - top, sib = out.filter(t => t.parent === par), last = sib[sib.length - 1];
+      let s = r.start != null ? cal.next(r.start) : null, n = r.start != null && r.end != null ? (r.dur === 0 ? 0 : Math.max(1, cal.count(s, r.end))) : r.dur != null ? Math.min(2000, r.dur) : r.end != null && r.start == null ? 1 : r.start != null && r.end == null ? dur : dur; if (s == null && r.end != null) s = startForEnd(cal, r.end, n); if (s == null) s = at;
+      const t = { id: uid(), name: r.name, start: toISO(s), dur: n, moyen: !mac && n > 0 && (r.moyen || !!moyen), done: r.done || 0, notes: r.notes || '', parent: par, preds: chain && last ? [{ id: last.id, type: 'FS', lag: 0 }] : [] }; out.push(t); if (!mac && (chain || dated)) at = cal.next(E(cal, t) + (n ? 1 : 0)); st.push(t);
+    }); return out;
   }
 
   /* ----- base d'activités -----
@@ -244,15 +323,15 @@
     doc.projects.forEach((p, k) => { const i = order ? order.indexOf(p.id) : -1; for (const t of p.tasks) { own.set(t.id, p); rank.set(t.id, i < 0 ? 1e6 + k : i); } });
     if (order) for (const t of topo(G).reverse()) for (const id of deps(ix, t)) rank.set(id, Math.min(rank.get(id), rank.get(t.id)));   // ce qu'attend un projet prioritaire devient prioritaire
     const setMacro = u => { const c = ix.ch.get(u.id), a = Math.min(...c.map(S)), b = Math.max(...c.map(t => E(cal, t))); u.start = toISO(a); u.dur = Math.max(1, cal.count(a, b)); };
-    for (const t of G.tasks) { before.set(t.id, t.start); if (ix.ch.has(t.id)) continue; if (t.done > 0 || S(t) < from) { done.add(t.id); if (t.moyen && t.dur) busy.push({ p: own.get(t.id), start: S(t), end: E(cal, t) }); } else todo.push(t); }
-    const placed = id => ix.ch.has(id) ? ix.ch.get(id).every(c => done.has(c.id)) : done.has(id);
-    const ready = t => { const u = ix.up(t); return t.preds.concat(u ? u.preds : []).every(l => !ix.by.has(l.id) || placed(l.id)); };
+    for (const t of G.tasks) { before.set(t.id, t.start); if (ix.ch.has(t.id)) continue; if (t.done > 0 || S(t) < from) { done.add(t.id); if (t.moyen && t.dur && !t.prov) busy.push({ p: own.get(t.id), start: S(t), end: E(cal, t) }); } else todo.push(t); }
+    const placed = id => ix.ch.has(id) ? ix.leaves(ix.by.get(id)).every(c => done.has(c.id)) : done.has(id);
+    const ready = t => { return [t, ...ix.ups(t)].flatMap(u => u.preds).every(l => !ix.by.has(l.id) || placed(l.id)); };
     for (;;) {
       let best = null;
       for (const t of todo) { if (!ready(t)) continue; const { min } = earliest(cal, G, t, ix), s = Math.max(cal.next(S(t)), min ?? -Infinity), r = rank.get(t.id), k = order ? [r, s] : [s, r]; if (!best || k[0] < best.k[0] || (k[0] === best.k[0] && k[1] < best.k[1])) best = { t, s, k }; }
       if (!best) break; const { t } = best, p = own.get(t.id); let s = best.s;
-      if (t.moyen && t.dur) { for (let again = true; again;) { again = false; const e = cal.end(s, t.dur); for (const b of busy) if (b.p !== p && b.start <= e && s <= b.end) { s = cal.next(b.end + 1); again = true; break; } } busy.push({ p, start: s, end: cal.end(s, t.dur) }); }
-      t.start = toISO(s); done.add(t.id); todo.splice(todo.indexOf(t), 1); const u = ix.up(t); if (u) setMacro(u);
+      if (t.moyen && t.dur && !t.prov) { for (let again = true; again;) { again = false; const e = cal.end(s, t.dur); for (const b of busy) if (b.p !== p && b.start <= e && s <= b.end) { s = cal.next(b.end + 1); again = true; break; } } busy.push({ p, start: s, end: cal.end(s, t.dur) }); }
+      t.start = toISO(s); done.add(t.id); todo.splice(todo.indexOf(t), 1); ix.ups(t).forEach(setMacro);
     }
     propagate(cal, G);
     return doc.projects.flatMap(p => p.tasks.filter(t => t.start !== before.get(t.id)).map(t => ({ p, t, from: before.get(t.id), to: t.start })));
@@ -261,7 +340,7 @@
   /* ----- marge et chemin critique -----
      Marge : de combien de jours ouvrés une activité peut glisser sans décaler la fin du projet. */
   function endIfLate(cal, p, G, id, n) {
-    const q = { tasks: G.tasks.map(t => ({ ...t })) }, set = new Set([id]), own = new Set(p.tasks.map(t => t.id)); kids(q, id).forEach(c => set.add(c.id));
+    const q = { tasks: G.tasks.map(t => ({ ...t })) }, set = new Set([id]), own = new Set(p.tasks.map(t => t.id)); desc(q, id).forEach(c => set.add(c.id));
     for (const t of q.tasks) if (set.has(t.id)) t.start = toISO(cal.add(S(t), n)); propagate(cal, q); return span(cal, { tasks: q.tasks.filter(t => own.has(t.id)) }).end;
   }
   /* Activités à recalculer : celles du projet et, s'il y a des liens entre projets, tout le planning */
@@ -271,7 +350,7 @@
 
   /* ----- taux d'occupation du moyen sur des périodes [début, fin] ----- */
   function usage(cal, doc, periods) {
-    const bk = bookings(cal, doc), cl = closuresOf(doc);
+    const bk = bookings(cal, doc).filter(b => !b.prov), cl = closuresOf(doc);
     return periods.map(([a, b]) => {
       const by = new Map(); let free = 0, used = 0;
       const B = bk.filter(x => x.start <= b && a <= x.end), C = cl.filter(x => x.start <= b && a <= x.end);
@@ -283,19 +362,19 @@
   /* ----- modèles de projet : les dates deviennent des décalages en jours ouvrés ----- */
   function cleanTemplate(m) {
     if (!m || !arr(m.tasks).length || !str(m.name, '').trim()) return null;
-    const p = { tasks: arr(m.tasks).map(t => ({ id: str(t.id, ''), name: str(t.name, ''), off: Math.min(5000, Math.max(0, Math.round(+t.off) || 0)), dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, notes: str(t.notes, ''), parent: str(t.parent, ''), preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)) })) })) };
+    const p = { tasks: arr(m.tasks).map(t => ({ id: str(t.id, ''), name: str(t.name, ''), off: Math.min(5000, Math.max(0, Math.round(+t.off) || 0)), dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, notes: str(t.notes, ''), parent: str(t.parent, ''), ...milOf(t), preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)) })) })) };
     tidy(p); return { id: str(m.id, uid()), name: str(m.name, '').trim(), color: Number.isInteger(m.color) ? m.color : 0, ...(m.kind === 'act' ? { kind: 'act' } : {}), tasks: p.tasks };
   }
   function toTemplate(cal, p, id) { const s = span(cal, p); return cleanTemplate({ id, name: p.name, color: p.color, tasks: p.tasks.map(t => ({ ...t, off: shift(cal, cal.next(s.start), cal.next(S(t))) })) }); }
   /* modèle d'une activité, ou d'une macro-activité avec ses sous-activités ; les liens vers le reste du projet n'en font pas partie */
   function toActTemplate(cal, p, t, id) {
-    const l = [t, ...kids(p, t.id)], has = new Set(l.map(x => x.id)), s = cal.next(Math.min(...l.map(S)));
-    return cleanTemplate({ id, name: t.name, kind: 'act', tasks: l.map(x => ({ ...x, parent: x === t ? '' : t.id, preds: x.preds.filter(k => has.has(k.id)), off: shift(cal, s, cal.next(S(x))) })) });
+    const l = [t, ...desc(p, t.id)], has = new Set(l.map(x => x.id)), s = cal.next(Math.min(...l.map(S)));
+    return cleanTemplate({ id, name: t.name, kind: 'act', tasks: l.map(x => ({ ...x, parent: x === t ? '' : x.parent, preds: x.preds.filter(k => has.has(k.id)), off: shift(cal, s, cal.next(S(x))) })) });
   }
   const tplDays = m => Math.max(...m.tasks.map(t => t.off + t.dur)) - Math.min(...m.tasks.map(t => t.off));
   function fromTemplate(cal, m, name, start, color) {
     const ids = new Map(m.tasks.map(t => [t.id, uid()])), a = cal.next(start);
-    const p = { id: uid(), name, photo: '', color, tasks: m.tasks.map(t => ({ id: ids.get(t.id), name: t.name, start: toISO(cal.add(a, t.off)), dur: t.dur, moyen: t.moyen, done: 0, notes: t.notes, parent: ids.get(t.parent) || '', preds: t.preds.map(l => ({ ...l, id: ids.get(l.id) })) })) };
+    const p = { id: uid(), name, photo: '', color, parent: '', tasks: m.tasks.map(t => ({ id: ids.get(t.id), name: t.name, start: toISO(cal.add(a, t.off)), dur: t.dur, moyen: t.moyen, done: 0, notes: t.notes, parent: ids.get(t.parent) || '', ...milOf(t), preds: t.preds.map(l => ({ ...l, id: ids.get(l.id) })) })) };
     tidy(p); propagate(cal, p); return p;
   }
   const mkT = (id, name, color, list) => cleanTemplate({ id, name, color, tasks: list.map(([n, dur, moyen, pre, parent], i) => ({ id: 'k' + i, name: n, dur, moyen: !!moyen, off: 0, parent: parent == null ? '' : 'k' + parent, preds: (pre || []).map(x => ({ id: 'k' + x, type: 'FS', lag: 0 })) })) });
@@ -308,29 +387,29 @@
   /* ----- journal : décrit en une phrase ce qui a changé entre deux états ----- */
   const MO = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], dateFr = iso => { const p = parts(fromISO(iso)); return (p.d === 1 ? '1er' : p.d) + ' ' + MO[p.m] + ' ' + p.y; };
   function describe(a, b) {
-    const out = [], q = t => `« ${t.name || 'Sans nom'} »`, where = new Map([...a.projects, ...b.projects].flatMap(p => p.tasks.map(t => [t.id, [p, t]]))), far = (id, p) => { const x = where.get(id); return !x ? '« ? »' : q(x[1]) + (x[0].id !== p.id ? ` (${x[0].name})` : ''); }, live = new Set(b.projects.flatMap(p => p.tasks.map(t => t.id))), pa = new Map(a.projects.map(p => [p.id, p])), pb = new Map(b.projects.map(p => [p.id, p])), moved = []; let pid = '', tid = '';
+    const out = [], q = t => `« ${t.name || 'Sans nom'} »`, where = new Map([...a.projects, ...b.projects].flatMap(p => p.tasks.map(t => [t.id, [p, t]]))), far = (id, p) => { const x = where.get(id); return !x ? '« ? »' : q(x[1]) + (x[0].id !== p.id ? ` (${x[0].name})` : ''); }, live = new Set(b.projects.flatMap(p => p.tasks.map(t => t.id))), pa = new Map(a.projects.map(p => [p.id, p])), pb = new Map(b.projects.map(p => [p.id, p])), was = new Map(a.projects.flatMap(p => p.tasks.map(t => [t.id, p]))), moved = []; let pid = '', tid = '';
     const say = (s, p, t) => { out.push(s); if (p && !pid) pid = p.id; if (t && !tid) tid = t.id; }, n = (k, s) => k + ' ' + s + (k > 1 ? 's' : '');
-    for (const p of b.projects) if (!pa.has(p.id)) say(`Projet ${q(p)} créé${p.tasks.length ? ` avec ${n(p.tasks.length, 'activité')}` : ''}`, p);
+    for (const p of b.projects) if (!pa.has(p.id)) say(`${p.parent ? 'Sous-projet' : 'Projet'} ${q(p)} créé${p.tasks.length ? ` avec ${n(p.tasks.length, 'activité')}` : ''}`, p);
     for (const p of a.projects) if (!pb.has(p.id)) say(`Projet ${q(p)} supprimé`);
     for (const p of b.projects) {
       const o = pa.get(p.id); if (!o) continue; const ta = new Map(o.tasks.map(t => [t.id, t])), tb = new Map(p.tasks.map(t => [t.id, t])), by = id => (tb.get(id) || ta.get(id) || { name: '' }), hasKids = new Set(p.tasks.map(t => t.parent));
-      if (o.name !== p.name) say(`Projet ${q(o)} renommé ${q(p)}`, p); if (o.color !== p.color) say(`Couleur du projet ${q(p)} changée`, p); if ((o.photo || '') !== (p.photo || '')) say(`Photo du projet ${q(p)} ${p.photo ? 'changée' : 'retirée'}`, p);
-      for (const t of p.tasks) if (!ta.has(t.id)) say(`${q(t)} ajoutée`, p, t);
-      for (const t of o.tasks) if (!tb.has(t.id)) say(`${q(t)} supprimée`, p);
+      if (o.name !== p.name) say(`Projet ${q(o)} renommé ${q(p)}`, p); if ((o.parent || '') !== (p.parent || '')) say(p.parent ? `Projet ${q(p)} rangé dans ${q(pb.get(p.parent) || {})}` : `Projet ${q(p)} n’est plus un sous-projet`, p); if (o.color !== p.color) say(`Couleur du projet ${q(p)} changée`, p); if ((o.photo || '') !== (p.photo || '')) say(`Photo du projet ${q(p)} ${p.photo ? 'changée' : 'retirée'}`, p);
+      for (const t of p.tasks) if (!ta.has(t.id)) { const w = was.get(t.id); if (!w) say(`${q(t)} ajoutée`, p, t); else if (!(t.parent && was.get(t.parent) && !ta.has(t.parent))) say(`${q(t)} déplacée de ${q(w)} vers ${q(p)}`, p, t); }
+      for (const t of o.tasks) if (!tb.has(t.id) && !live.has(t.id)) say(`${q(t)} supprimée`, p);
       for (const t of topo(p)) {
         const u = ta.get(t.id); if (!u) continue; const mac = hasKids.has(t.id);
         if (u.name !== t.name) say(`${q(u)} renommée ${q(t)}`, p, t);
-        if (!mac) { if (u.dur !== t.dur) say(`Durée de ${q(t)} : ${n(u.dur, 'jour')} → ${n(t.dur, 'jour')}`, p, t); if (u.moyen !== t.moyen) say(`${q(t)} ${t.moyen ? 'occupe' : 'n’occupe plus'} ${b.resource.name}`, p, t); if (u.done !== t.done) say(`Avancement de ${q(t)} : ${u.done} % → ${t.done} %`, p, t); if (u.start !== t.start) moved.push([p, t, u.start]); }
+        if (!mac) { if (u.dur !== t.dur) say(`Durée de ${q(t)} : ${n(u.dur, 'jour')} → ${n(t.dur, 'jour')}`, p, t); if (!t.dur && u.prob !== t.prob) say(`Probabilité de ${q(t)} : ${u.prob == null ? 'non renseignée' : u.prob + ' %'} → ${t.prob == null ? 'non renseignée' : t.prob + ' %'}`, p, t); if (!!u.prov !== !!t.prov) say(`${q(t)} ${t.prov ? 'est à confirmer' : 'est confirmée'}`, p, t); if (u.moyen !== t.moyen) say(`${q(t)} ${t.moyen ? 'occupe' : 'n’occupe plus'} ${b.resource.name}`, p, t); if ((u.sym || '') !== (t.sym || '') && !t.dur) say(`Symbole de ${q(t)} changé`, p, t); if ((u.mil || '') !== (t.mil || '') && !t.dur) say(`${q(t)} : jalon ${milKind(t) === 'in' ? 'd’entrée' : 'de sortie'}`, p, t); if (u.done !== t.done) say(!t.dur ? `Jalon ${q(t)} ${t.done >= 100 ? 'atteint' : 'non atteint'}` : `Avancement de ${q(t)} : ${u.done} % → ${t.done} %`, p, t); if (u.start !== t.start) moved.push([p, t, u.start]); }
         if (u.notes !== t.notes) say(`Notes de ${q(t)} modifiées`, p, t);
         if ((u.parent || '') !== (t.parent || '')) say(t.parent ? `${q(t)} rangée dans ${q(by(t.parent))}` : `${q(t)} sortie de sa macro-activité`, p, t);
-        for (const l of t.preds) { const k = u.preds.find(x => x.id === l.id); if (!k) say(`Lien ajouté : ${far(l.id, p)} → ${q(t)}`, p, t); else if (k.type !== l.type || k.lag !== l.lag) say(`Lien ${far(l.id, p)} → ${q(t)} modifié`, p, t); }
+        for (const l of t.preds) { const k = u.preds.find(x => x.id === l.id); if (!k) say(`Lien ajouté : ${far(l.id, p)} → ${q(t)}`, p, t); else if (!!k.off !== !!l.off) say(`Lien ${far(l.id, p)} → ${q(t)} ${l.off ? 'mis en attente' : 'de nouveau appliqué'}`, p, t); else if (k.type !== l.type || k.lag !== l.lag) say(`Lien ${far(l.id, p)} → ${q(t)} modifié`, p, t); }
         for (const l of u.preds) if (live.has(l.id) && !t.preds.some(x => x.id === l.id)) say(`Lien retiré : ${far(l.id, p)} → ${q(t)}`, p, t);
       }
     }
     if (moved.length) { if (moved.length > 1) { const o = new Map(topo(all(b)).map((t, i) => [t.id, i])); moved.sort((x, y) => o.get(x[1].id) - o.get(y[1].id)); const m = new Set(moved.map(x => x[1].id)), i = moved.findIndex(x => !x[1].preds.some(l => m.has(l.id))); if (i > 0) moved.unshift(moved.splice(i, 1)[0]); } const [p, t, from] = moved[0]; if (!out.length) say(`${q(t)} déplacée du ${dateFr(from)} au ${dateFr(t.start)}${moved.length > 1 ? `, ${n(moved.length - 1, 'autre')} décalée${moved.length > 2 ? 's' : ''}` : ''}`, p, t); else out.push(`${n(moved.length, 'activité')} décalée${moved.length > 1 ? 's' : ''}`); }
     if (a.resource.name !== b.resource.name) say(`Moyen renommé ${q(b.resource)}`); if ((a.resource.photo || '') !== (b.resource.photo || '')) say('Photo du moyen modifiée'); if ((a.resource.logo || '') !== (b.resource.logo || '')) say(b.resource.logo ? 'Logo changé' : 'Logo d’origine rétabli'); else if ((a.resource.brand !== false) !== (b.resource.brand !== false)) say(`Nom « PlanWil » ${b.resource.brand ? 'affiché' : 'masqué'} à côté du logo`);
     if (JSON.stringify(a.resource.closures) !== JSON.stringify(b.resource.closures)) say('Indisponibilités du moyen modifiées');
-    if (a.settings.workdays.join() !== b.settings.workdays.join() || a.settings.holidays !== b.settings.holidays) say('Semaine de travail modifiée'); if (!!a.settings.outlook !== !!b.settings.outlook) say(`Synchronisation Outlook ${b.settings.outlook ? 'activée' : 'désactivée'}`);
+    if (a.settings.workdays.join() !== b.settings.workdays.join() || a.settings.holidays !== b.settings.holidays) say('Semaine de travail modifiée'); if (JSON.stringify(a.settings.auto) !== JSON.stringify(b.settings.auto) && b.settings.auto) say(b.settings.auto.min ? `Sauvegarde automatique : toutes les ${b.settings.auto.min} min, ${n(b.settings.auto.keep, 'copie')}` : 'Sauvegarde automatique arrêtée'); if (!!a.settings.outlook !== !!b.settings.outlook) say(`Synchronisation Outlook ${b.settings.outlook ? 'activée' : 'désactivée'}`);
     for (const m of b.templates) if (!a.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} enregistré`); for (const m of a.templates) if (!b.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} supprimé`);
     if (!out.length) { if (JSON.stringify(a.templates) !== JSON.stringify(b.templates)) say('Modèle mis à jour'); else if (JSON.stringify(a.library) !== JSON.stringify(b.library)) say('Activités enregistrées modifiées'); else say('Ordre modifié'); }
     const text = out.slice(0, 4).join(' ; ') + (out.length > 4 ? ` ; et ${n(out.length - 4, 'autre')} changement${out.length > 5 ? 's' : ''}` : ''); return { text: text.slice(0, 400), p: pid, t: tid };
@@ -339,8 +418,8 @@
   /* ----- agenda : événements sur la journée entière (end exclu) ----- */
   function agenda(cal, doc) {
     const bad = new Set(conflicts(cal, doc).flatMap(c => c.b ? [c.a.t.id, c.b.t.id] : [c.a.t.id])), out = [];
-    for (const p of doc.projects) { const ix = index(p); for (const t of p.tasks) { if (ix.ch.has(t.id)) continue; const u = ix.up(t), e = E(cal, t), moyen = t.moyen && t.dur > 0;
-      out.push({ id: t.id, start: t.start, end: toISO(e + 1), title: `${moyen ? doc.resource.name + ' : ' : ''}${p.name} - ${t.name || 'Sans nom'}${t.dur ? '' : ' (jalon)'}`, project: p.name, moyen, body: [`Projet : ${p.name}`, u && `Macro-activité : ${u.name}`, t.dur ? `Durée : ${t.dur} jour${t.dur > 1 ? 's' : ''} ouvré${t.dur > 1 ? 's' : ''}` : 'Jalon', `Avancement : ${t.done} %`, bad.has(t.id) && 'CONFLIT sur ' + doc.resource.name, t.notes && '\n' + t.notes].filter(Boolean).join('\n') }); } }
+    for (const p of doc.projects) { const ix = index(p); for (const t of p.tasks) { if (ix.ch.has(t.id)) continue; const u = ix.ups(t).reverse(), pp = p.parent && doc.projects.find(x => x.id === p.parent), e = E(cal, t), moyen = t.moyen && t.dur > 0;
+      out.push({ id: t.id, start: t.start, end: toISO(e + 1), title: `${moyen ? doc.resource.name + ' : ' : ''}${p.name} - ${t.name || 'Sans nom'}${t.dur ? (t.prov ? ' (à confirmer)' : '') : ` (jalon ${milKind(t) === 'in' ? 'd’entrée' : 'de sortie'})`}`, project: p.name, moyen, body: [`Projet : ${pp ? pp.name + ' › ' : ''}${p.name}`, u.length && `Macro-activité : ${u.map(x => x.name).join(' › ')}`, t.dur ? `Durée : ${t.dur} jour${t.dur > 1 ? 's' : ''} ouvré${t.dur > 1 ? 's' : ''}` : 'Jalon', `Avancement : ${t.done} %`, bad.has(t.id) && 'CONFLIT sur ' + doc.resource.name, t.notes && '\n' + t.notes].filter(Boolean).join('\n') }); } }
     for (const c of closuresOf(doc)) out.push({ id: c.c.id, start: toISO(c.start), end: toISO(c.end + 1), title: `${doc.resource.name} : indisponible${c.c.label ? ' - ' + c.c.label : ''}`, project: '', moyen: true, body: '' });
     return out.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
   }
@@ -356,7 +435,7 @@
     const d = emptyDoc(), cal = calendar(d.settings), t0 = cal.next(today() - dow(today()));
     d.resource.name = 'Machine';
     const mk = (name, color, offset, list) => {
-      const p = { id: uid(), name, photo: '', color, tasks: [] };
+      const p = { id: uid(), name, photo: '', color, parent: '', tasks: [] };
       list.forEach(([n, dur, moyen, done, pre, notes]) => p.tasks.push({ id: uid(), name: n, start: toISO(cal.add(t0, offset)), dur, moyen: !!moyen, done: done || 0, notes: notes || '', parent: '', preds: (pre || []).map(i => ({ id: p.tasks[i].id, type: 'FS', lag: 0 })) }));
       propagate(cal, p); d.projects.push(p);
     };
@@ -372,6 +451,6 @@
     return d;
   }
 
-  const api = { fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, kids, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, span, progress, bookings, closuresOf, conflicts, nextFree, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
+  const api = { index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

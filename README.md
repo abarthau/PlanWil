@@ -7,19 +7,42 @@
 
 Planning de type Gantt pour plusieurs projets qui partagent un même moyen (machine, salle, équipe…).
 
-PlanWil tient dans un seul fichier, `PlanWil.html`, à ouvrir dans Microsoft Edge ou Google Chrome. Il n'y a ni installation ni serveur, et les données restent dans votre dossier partagé.
+PlanWil tient dans un seul fichier, `PlanWil.html`, à ouvrir dans Microsoft Edge ou Google Chrome. Il n'y a ni installation ni serveur. **Vos données restent dans votre dossier : rien n'est envoyé sur Internet.** Voir [Où sont vos données](#où-sont-vos-données).
+
+![Créer des activités, les lier et réserver la machine](docs/planifier.gif)
 
 ![Occupation du moyen par les différents projets](docs/moyen.png)
 
 ## Ce que fait PlanWil
 
-- **Planifier** : activités, jalons, liens, macro-activités repliables, avancement, notes, modèles de projet, d'activité et de macro-activité.
-- **Partager un moyen** : conflits détectés, créneaux libres, indisponibilités, résolution automatique.
+- **Planifier** : projets et sous-projets, activités sur cinq niveaux au plus, jalons, liens, avancement, notes, modèles de projet, d'activité et de macro-activité.
+- **Partager un moyen** : conflits détectés, recherche de créneaux libres, réservations à confirmer, indisponibilités, résolution automatique.
+- **Suivre** : page **À faire** avec les retards et les deux prochaines semaines, recherche dans tous les projets.
 - **Décider** : simulation sans toucher au planning commun, chemin critique, marge de chaque activité, taux d'occupation.
+- **Voir tous les moyens** : l'occupation de chaque machine sur un seul écran.
+- **Mettre en commun entre moyens** : périodes d'arrêt, logo, semaine de travail, modèles et activités enregistrées, copiés d'un planning à l'autre.
 - **Travailler à plusieurs** : plusieurs personnes modifient le même planning en même temps, voient qui l'a ouvert, et retrouvent chaque changement dans le journal ; sauvegardes automatiques.
 - **Communiquer** : exports Excel, PowerPoint, PDF, PNG, CSV et agenda (.ics), avec choix de la vue, du détail et de la période, logo, date et nom.
 
 Le mode d'emploi complet est dans le [wiki](https://github.com/abarthau/PlanWil/wiki). Pour apprendre en dix minutes, suivez l'[exemple guidé](https://github.com/abarthau/PlanWil/wiki/Exemple-complet).
+
+### En images
+
+**Les conflits**, résolus dans une simulation avant d'être appliqués :
+
+![Résoudre les conflits dans une simulation](docs/conflits.gif)
+
+**À plusieurs** sur le même planning, en même temps :
+
+![Deux personnes modifient le même planning](docs/a-plusieurs.gif)
+
+**À faire** : les retards, cette semaine et la suivante :
+
+![La page À faire](docs/a-faire.gif)
+
+**Exporter** vers PowerPoint, une diapositive par projet :
+
+![Exporter vers PowerPoint](docs/export-powerpoint.gif)
 
 ## Installation
 
@@ -31,19 +54,23 @@ Tous ceux qui choisissent le même dossier travaillent sur le même planning.
 
 Aux ouvertures suivantes, PlanWil propose votre nom et les plannings récents : un clic suffit. Cette liste est propre à chaque navigateur. Le navigateur ne communique que le nom du dossier, pas son chemin complet ; la liste affiche donc aussi le nom du moyen et les projets.
 
-Pour ouvrir un autre planning, cliquez sur **Changer de planning** en bas à gauche, ou sur le logo : vous revenez à l'accueil.
+Pour ouvrir un autre planning, cliquez sur **Menu** à gauche, puis **Changer de planning**, ou sur le logo : vous revenez à l'accueil.
 
 Pour découvrir l'outil sans rien enregistrer, cliquez sur **Essayer avec un exemple**.
 
 ### Mettre à jour
 
-Cliquez sur **Réglages** en bas à gauche, puis sur **À propos** et **Rechercher une mise à jour**. Si une version plus récente existe, téléchargez le nouveau `PlanWil.html` et remplacez l'ancien sur le partage ; le planning n'est pas touché. PlanWil ne contacte GitHub que lorsque vous cliquez sur ce bouton, et n'envoie rien de votre planning. C'est le seul accès à Internet de l'outil.
+Cliquez sur **Menu** à gauche, puis sur **Réglages**, **À propos** et **Rechercher une mise à jour**. Si une version plus récente existe, cliquez sur **Mettre à jour…** : PlanWil sauvegarde le planning ouvert et l'ancien fichier, puis installe la nouvelle version. Vous pouvez aussi télécharger `PlanWil.html` et remplacer l'ancien à la main. PlanWil cherche aussi une nouvelle version à l'ouverture, une fois par jour au plus, et l'annonce en haut de l'écran ; cela se désactive au même endroit. Il ne contacte GitHub que pour cela, et n'envoie rien de votre planning. C'est le seul accès à Internet de l'outil.
 
 ## Les vues
+
+La liste de gauche donne les vues et les projets. Le reste est rangé dans le **Menu**, dessous : simulation, tous les moyens, journal, sauvegardes, réglages, changement de planning.
 
 - **Un projet** : ses activités, leurs liens, leurs dates et leur avancement.
 - **Plusieurs projets** : cochez-les dans la liste de gauche (la case apparaît au survol), ou faites Ctrl + clic.
 - **Tous les projets** : l'ensemble sur une même échelle de temps.
+- **Jalons**, bouton en haut puis **Gérer les jalons…** : tableau des jalons d'entrée (livraisons de matériel…) et de sortie (expéditions, revues…), où l'on ajoute, modifie et supprime, avec probabilité, note, symbole, état et export Excel.
+- **À faire** : ce qui est en retard, commence, se termine ou se poursuit, semaine par semaine.
 - **Le moyen** : occupation par projet et par macro-activité (un clic montre le détail), taux d'occupation, conflits, ordre de passage et indisponibilités.
 
 ![Tous les projets et leurs liens](docs/projets.png)
@@ -53,21 +80,29 @@ Cliquez sur **Réglages** en bas à gauche, puis sur **À propos** et **Recherch
 | Pour | Faire |
 | --- | --- |
 | Ajouter une activité | Taper son nom sous la liste, puis Entrée |
+| Coller une liste depuis Excel | Copier les cellules, puis Ctrl+V dans la case d'ajout |
+| Rechercher | Ctrl+F, ou la loupe à côté de **Projets** |
 | Reprendre une activité enregistrée | Taper quelques lettres de son nom, ↓ puis Entrée, ou cliquer dessus |
 | Créer une macro-activité | Survoler une activité et cliquer sur « + » pour lui ajouter une sous-activité, ou sur « ⇥ » (Alt + →) pour la ranger dans celle du dessus |
 | Sélectionner plusieurs lignes | Ctrl + clic une par une, Maj + clic pour une plage |
-| Changer la hiérarchie de la sélection | Alt + → pour ranger, Alt + ← pour sortir, ou les boutons du panneau de droite |
-| Replier, déplier | Cliquer sur la flèche de la macro-activité, ou les boutons **1**, **2** et **Tous** en tête de colonne |
+| Changer la hiérarchie de la sélection | Alt + → pour ranger, Alt + ← pour remonter d'un niveau, ou les boutons du panneau de droite |
+| Replier, déplier | Cliquer sur la flèche de la macro-activité, ou les boutons **1**, **2**… et **Tous** en tête de colonne |
 | Réserver le moyen | Activer la colonne « Moyen » de l'activité |
+| Réserver sans être sûr | Cocher **Réservation à confirmer** dans le panneau de droite |
+| Trouver une période libre | **Trouver un créneau…**, dans la vue du moyen |
 | Déplacer une activité | Glisser la barre, ou touches ← et → |
 | Déplacer aussi toute la suite | Maj + glisser |
 | Caler une activité sur sa date de fin | Modifier sa date de fin : la durée est conservée, le début se décale |
+| Saisir le début et la fin | Modifier le début, puis la fin : la durée se calcule |
+| Lier à l'activité du dessus | Cocher **liée à la précédente**, avant ou après la saisie |
+| Changer de projet | Sélectionner une ou plusieurs activités, puis **Changer de projet** dans le panneau de droite |
 | Changer la durée | Glisser le bord droit de la barre |
 | Créer un lien | Glisser le rond à droite d'une barre vers une autre, même d'un autre projet affiché |
 | Noter l'avancement | Glisser le curseur dans le panneau de droite |
 | Dupliquer une activité | La sélectionner, puis Ctrl+D |
 | Supprimer une activité ou un lien | Le sélectionner, puis Suppr |
-| Créer un jalon | Mettre une durée de 0 |
+| Créer un jalon | Mettre une durée de 0, ou l'ajouter dans **Jalons**, **Gérer les jalons…** |
+| Masquer les jalons | Bouton **Jalons** (losange) en haut, par type |
 | Mettre une photo | Cliquer sur la vignette à gauche du nom du projet ou du moyen |
 | Annuler, rétablir | Ctrl+Z, Ctrl+Y |
 | Changer l'échelle | Ctrl + molette |
@@ -81,19 +116,25 @@ Une activité peut dépendre d'une activité d'un autre projet : si la première
 
 Il y a conflit quand deux projets différents occupent le moyen le même jour, ou quand le moyen est indisponible. Dans la vue du moyen, vous pouvez décaler un projet au prochain créneau libre, ou cliquer sur **Résoudre automatiquement** pour traiter tous les conflits, selon l'ordre actuel ou la priorité des projets.
 
-Un planning gère un seul moyen : pour un autre moyen, utilisez un autre dossier.
+Un planning gère un seul moyen : pour un autre moyen, utilisez un autre dossier. **Tous les moyens**, dans le **Menu**, les montre ensemble.
+
+### Mettre en commun entre plusieurs moyens
+
+Pour noter une fermeture sur tous les moyens, saisissez-la une fois, puis cliquez sur **Appliquer à d'autres moyens…** sous les indisponibilités. **Reprendre d'un autre moyen…** fait l'inverse. Le logo, la semaine de travail, les modèles et les activités enregistrées se copient de la même façon.
+
+La copie n'est pas permanente : après un changement, appliquez-le de nouveau. Les arrêts déjà transmis sont mis à jour, sans doublon. Voir le [wiki](https://github.com/abarthau/PlanWil/wiki/Plusieurs-moyens).
 
 ### Simulation
 
 ![Une simulation, avec le planning actuel en pointillés](docs/simulation.png)
 
-**Simuler**, en bas à gauche, ouvre une copie du planning visible de vous seul. **Comparer** montre l'effet sur la fin de chaque projet et sur les conflits. **Appliquer** reporte les changements pour tout le monde, après une copie de sécurité ; **Abandonner** les efface. La résolution automatique s'ouvre toujours dans une simulation.
+**Simuler**, dans le **Menu** à gauche, ouvre une copie du planning visible de vous seul. **Comparer** montre l'effet sur la fin de chaque projet et sur les conflits. **Appliquer** reporte les changements pour tout le monde, après une copie de sécurité ; **Abandonner** les efface. La résolution automatique s'ouvre toujours dans une simulation.
 
 ### Chemin critique, occupation et journal
 
 - **Chemin critique** : menu **Options** d'un projet, ou **Réglages**, **Planning** pour tous les projets. Un trait de couleur marque les activités dont le moindre retard décale la fin du projet.
 - **Taux d'occupation** : dernière ligne de la vue du moyen, avec un détail par mois.
-- **Journal**, en bas à gauche : qui a changé quoi, et quand.
+- **Journal**, dans le **Menu** : qui a changé quoi, et quand.
 
 ### Modèles de projet
 
@@ -105,21 +146,27 @@ Cliquez sur une activité ou une macro-activité, puis sur **Enregistrer comme m
 
 ### Macro-activités
 
-Une macro-activité regroupe des sous-activités, sur un seul niveau. Elle va du début de la première à la fin de la dernière ; la déplacer les déplace toutes. Un lien posé sur elle vaut pour toutes ses sous-activités. Repliée, sa barre montre encore quand le moyen est occupé et passe en rouge en cas de conflit. Le pliage est propre à chaque poste : replier chez soi ne change rien pour les collègues.
+Une macro-activité regroupe des sous-activités, qui peuvent en contenir d'autres : cinq niveaux au plus, chacun avec sa teinte. Elle va du début de la première à la fin de la dernière ; la déplacer les déplace toutes. Un lien posé sur elle vaut pour toutes ses sous-activités. Repliée, sa barre montre encore quand le moyen est occupé et passe en rouge en cas de conflit. Le pliage est propre à chaque poste : replier chez soi ne change rien pour les collègues.
+
+### Sous-projets
+
+Menu **Options** d'un projet, puis **Ajouter un sous-projet…**. Un sous-projet a ses activités, sa couleur et sa photo ; il s'affiche sous son projet, dont la barre couvre l'ensemble. Il n'y a qu'un niveau de sous-projets.
 
 ### Base d'activités
 
-Toutes les activités saisies dans le planning sont mémorisées avec leur durée, l'occupation du moyen et leurs notes, y compris après leur suppression. PlanWil les propose quand on ajoute une activité, dans n'importe quel projet du même planning. Pour consulter la base ou retirer une proposition : menu en bas à gauche, **Activités enregistrées**.
+Toutes les activités saisies dans le planning sont mémorisées avec leur durée, l'occupation du moyen et leurs notes, y compris après leur suppression. PlanWil les propose quand on ajoute une activité, dans n'importe quel projet du même planning. Pour consulter la base ou retirer une proposition : cliquez sur l'état du planning, tout en bas à gauche, puis **Activités enregistrées**.
 
 ### Réglages
 
-Le bouton **Réglages** est en bas à gauche.
+Les **Réglages** sont dans le **Menu**, à gauche.
 
 - **Affichage** : six apparences, liens visibles ou non, vue d'ouverture. Ces choix restent sur votre poste.
 - **Semaine de travail** : jours travaillés et jours fériés français, communs à tous. Une option, propre à votre poste, n'affiche que les jours travaillés.
 - **Planning** : nom du moyen partagé, logo et votre nom. Le logo remplace celui de PlanWil pour tous les utilisateurs du planning, y compris dans les exports PNG et PDF.
 
+- **Autres moyens** : copier les arrêts, le logo ou la semaine de travail d'un planning à l'autre.
 - **Exports** : contenu et mise en page. Ces choix restent sur votre poste.
+- **Sauvegardes** : intervalle et nombre des copies automatiques, communs à tous.
 - **Aide** : premiers pas, légende, questions fréquentes et raccourcis, lisibles sans connexion.
 - **À propos** : version, mise à jour, licence et liens du projet.
 
@@ -127,22 +174,47 @@ Le bouton **Réglages** est en bas à gauche.
 
 **Exporter** ouvre une fenêtre avec aperçu. Choisissez la vue, le détail (projets, macro-activités ou toutes les activités), l'échelle, la période et le papier. Le logo, la date du jour, le nom de la personne, la légende, un titre et un pied de page peuvent figurer sur l'image, le PDF et la présentation PowerPoint, dont les formes restent modifiables. PlanWil retient vos choix d'un export à l'autre.
 
+**Commencer à aujourd'hui** place la date du jour au bord gauche du planning et retire les activités terminées.
+
+**Une page par projet** place chaque projet sur sa propre diapositive, page PDF ou feuille Excel. Pour PowerPoint, **Modèle (PPT)** applique le modèle de votre entreprise (`.potx` ou `.pptx`).
+
+**Enregistrer comme favori…** garde un réglage et son format, pour le relancer d'un clic avec la flèche à côté d'**Exporter**.
+
 Pour réunir les plannings de plusieurs moyens dans un même fichier Excel, PDF, PowerPoint ou CSV : **Exporter plusieurs plannings…**, sur la page d'accueil.
 
-## Données partagées
+## Où sont vos données
+
+**Tout est local.** PlanWil n'a ni serveur, ni compte, ni cookie, ni statistiques. Il n'envoie sur Internet aucun nom, aucun projet, aucune image.
+
+| Donnée | Où elle est enregistrée |
+| --- | --- |
+| Projets, activités, dates, liens, notes | Fichiers texte (JSON) dans votre dossier partagé |
+| Photos et logo | Dans ces mêmes fichiers, réduits, sans le lieu de prise de vue |
+| Noms des utilisateurs et journal des modifications | Dans ces mêmes fichiers |
+| Sauvegardes et modèles PowerPoint | Dans ce même dossier |
+| Votre nom, vos préférences, vos plannings récents, une copie de vos propres modifications | Dans votre navigateur, sur votre PC |
+
+**Le seul accès à Internet** est la lecture du numéro de la dernière version sur GitHub. Il n'envoie rien du planning et se désactive dans **Réglages**, **À propos**. Le navigateur bloque toute autre adresse, grâce à une politique de sécurité inscrite dans la page.
+
+**Les limites** : les fichiers ne sont pas chiffrés, et leur protection est celle de votre dossier. Si ce dossier est synchronisé avec un service en ligne (OneDrive, SharePoint…), c'est ce service qui en reçoit une copie.
+
+Le détail, l'effacement des données et les données personnelles : page [Où sont vos données](https://github.com/abarthau/PlanWil/wiki/Protection-des-donnees) du wiki.
+
+### Les fichiers du dossier partagé
 
 PlanWil crée un sous-dossier `PlanWil-donnees` dans le dossier choisi :
 
 - `poste-*.json` : un fichier par poste. Chaque poste n'écrit que le sien et PlanWil fusionne l'ensemble. Deux personnes peuvent donc modifier le planning en même temps ; si elles changent la même case, la dernière saisie l'emporte.
+- `modeles` : les modèles PowerPoint ajoutés depuis la fenêtre d'export.
 - `present-*.json` : qui a le planning ouvert en ce moment. Ces fichiers s'effacent quand on ferme PlanWil.
-- `sauvegardes/` : une copie complète par jour d'utilisation, les 30 dernières étant conservées, et une avant chaque simulation appliquée, les 20 dernières étant conservées. Pour en reprendre une : menu en bas à gauche, **Restaurer une sauvegarde**.
+- `sauvegardes/` : une copie complète par jour d'utilisation, les 30 dernières étant conservées, et une avant chaque simulation appliquée ou chaque copie depuis un autre planning, les 20 dernières de chaque sorte étant conservées. S'y ajoute une copie automatique (`auto-…`) toutes les 10 minutes si le planning a changé, 20 étant gardées ; ces deux valeurs se changent dans les **Réglages**. Pour en recharger une : **Menu**, **Sauvegardes**.
 
 Ne modifiez pas et ne supprimez pas les fichiers `poste-*.json` : ensemble, ils contiennent le planning. En cas de coupure réseau, les modifications restent sur le poste et repartent au retour du partage.
 
 ## Sécurité
 
-- Les données restent dans votre dossier : ni serveur, ni compte, ni statistiques.
-- La page n'exécute que ses propres scripts, vérifiés par leur empreinte, et ne peut contacter que GitHub, sur clic, pour chercher une mise à jour.
+- Les données restent dans votre dossier : voir [ci-dessus](#où-sont-vos-données).
+- La page n'exécute que ses propres scripts, vérifiés par leur empreinte, et ne peut contacter que GitHub, pour chercher une mise à jour.
 - Les fichiers lus sont contrôlés : une donnée abîmée ou falsifiée est écartée.
 - Les droits d'accès sont ceux du partage Windows. Les fichiers ne sont pas chiffrés et les noms sont déclaratifs.
 
@@ -180,7 +252,7 @@ npm run test:e2e
 
 Le fonctionnement interne et le format des fichiers sont décrits dans le wiki : [Pour les développeurs](https://github.com/abarthau/PlanWil/wiki/Pour-les-developpeurs).
 
-Pour publier une version, changez le numéro dans `package.json`, reconstruisez, complétez `CHANGELOG.md`, puis poussez une étiquette `v1.0.1` par exemple. GitHub lance les tests et joint `PlanWil.html` et son empreinte à la version publiée.
+Pour publier une version, changez le numéro dans `package.json`, reconstruisez, complétez `CHANGELOG.md`, puis poussez une étiquette `v1.1.1` par exemple. GitHub lance les tests et joint `PlanWil.html` et son empreinte à la version publiée.
 
 ## Licences
 

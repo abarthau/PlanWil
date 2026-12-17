@@ -9,4 +9,4 @@ require('./jour.js');const {chromium}=require('playwright'),path=require('path')
  // rien ne dépasse en largeur, dans toutes les apparences et sur petit écran
  for(const s of['Sombre','Contraste élevé']){await tab('Affichage');await p.click(`.skins button:has-text("${s}")`);for(const n of['Aide','À propos']){await tab(n);await W();A.ok(await p.locator('.tabp').evaluate(e=>e.scrollWidth<=e.clientWidth),s+n);if(s==='Sombre')await shot('sombre-'+(n==='Aide'?'aide':'apropos'));}}
  await p.setViewportSize({width:640,height:700});for(const n of['Aide','À propos']){await tab(n);A.ok(await p.locator('.tabp').evaluate(e=>e.scrollWidth<=e.clientWidth),'étroit '+n);}await shot('etroit');
- A.deepEqual(net,[]);A.deepEqual(errs,[]);console.log('ok  aide et à propos');await b.close();})().catch(e=>{console.error(e);process.exit(1)});
+ A.ok(net.every(u=>u==='https://api.github.com/repos/abarthau/PlanWil/releases/latest'),net.join());A.deepEqual(errs,[]);console.log('ok  aide et à propos');await b.close();})().catch(e=>{console.error(e);process.exit(1)});

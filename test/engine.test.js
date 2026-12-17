@@ -44,7 +44,7 @@ test('macro-activités : dates, liens, resserrage, occupation',()=>{
   A.deepEqual([...E.successors(p,'a')].sort(),['M','x','y','z']);A.equal(E.progress(p),Math.round(200/8));
   g('x').done=0;g('x').start='2027-01-04';g('y').start='2027-01-11';g('y').preds=[];E.propagate(cal,p);E.propagate(cal,p,true);A.equal(g('x').start,'2026-12-17');A.equal(g('y').start,'2026-12-24');
   const doc=E.emptyDoc();doc.projects=[p];A.deepEqual(E.bookings(cal,doc).map(b=>b.t.id),['x']);A.ok(!E.library(doc).some(e=>e.name==='M'));
-  const q={id:'q',name:'q',tasks:[T('1','2026-12-14',1,{parent:'2'}),T('2','2026-12-14',1,{parent:'3'}),T('3','2026-12-14',1),T('4','2026-12-14',1,{parent:'5'}),T('5','2026-12-14',1,{parent:'4'}),T('6','2026-12-14',1,{parent:'zz'})]};E.tidy(q);A.deepEqual(q.tasks.map(t=>t.id+t.parent),['3','13','23','4','5','6']);
+  const q={id:'q',name:'q',tasks:[T('1','2026-12-14',1,{parent:'2'}),T('2','2026-12-14',1,{parent:'3'}),T('3','2026-12-14',1),T('4','2026-12-14',1,{parent:'5'}),T('5','2026-12-14',1,{parent:'4'}),T('6','2026-12-14',1,{parent:'zz'})]};E.tidy(q);A.deepEqual(q.tasks.map(t=>t.id+t.parent),['3','23','12','4','5','6']);
 });
 test('résolution automatique : plus de conflit, liens tenus, rien d’avancé',()=>{
   const from=d('2026-12-14'),ck=(doc,before)=>{A.equal(E.conflicts(cal,doc).length,0);for(const p of doc.projects)for(const t of p.tasks){A.ok(t.start>=before.get(t.id));const{min}=E.earliest(cal,p,t);if(min!=null&&!E.kids(p,t.id).length)A.ok(E.S(t)>=min);}};
@@ -73,4 +73,48 @@ test('liens entre projets : chemin critique, résolution, boucles',()=>{
   for(const t of G().tasks)for(const u of G().tasks)A.equal(E.blocked(G(),t.id).has(u.id),E.wouldLoop(G(),u.id,t.id));
   P('c',T('c1','2026-12-16',4,{moyen:true}));E.resolve(cal,doc,{order:['a','c','b'],from:d('2026-12-14')});A.equal(b.tasks[0].start,'2026-12-16');A.equal(doc.projects[2].tasks[0].start,'2026-12-21');A.equal(E.conflicts(cal,doc).length,0);   // b1 profite de la priorité de a
   const m=E.toTemplate(cal,a,'m');A.equal(m.tasks[1].preds.length,0);
+});
+test('hiérarchie : cinq niveaux, dates, liens et avancement sur plusieurs étages',()=>{
+  const p={id:'p',name:'p',tasks:[T('a','2026-12-14',3),...[1,2,3,4,5,6,7].map(i=>T('n'+i,'2026-12-14',1,{parent:i>1?'n'+(i-1):''})),T('x','2026-12-14',2,{parent:'n2',done:100}),T('z','2026-12-14',1,{preds:[L('n1')]})]};p.tasks[1].preds=[L('a')];E.tidy(p);
+  const t=id=>p.tasks.find(q=>q.id===id);A.equal(E.level(p,t('n5')),5);A.deepEqual(['n6','n7'].map(i=>t(i).parent),['n4','n4']);A.equal(Math.max(...p.tasks.map(q=>E.level(p,q))),5);const o=p.tasks.map(q=>q.id).join();E.tidy(p);A.equal(p.tasks.map(q=>q.id).join(),o);A.equal(E.height(p,'n1'),5);
+  E.propagate(cal,p);A.deepEqual(E.leaves(p,'n1').map(q=>q.id).sort(),['n5','n6','n7','x']);A.equal(t('n5').start,'2026-12-17');A.equal(t('n1').start,'2026-12-17');A.equal(t('z').start,'2026-12-21');A.equal(t('n1').done,40);A.equal(t('n3').done,0);
+  A.ok(E.wouldLoop(p,'n5','n1'));A.ok(E.wouldLoop(p,'n1','n4'));A.ok(E.blocked(p,'n2').has('n1'));A.ok(!E.blocked(p,'n2').has('a'));t('n5').preds.push(L('n2'));E.tidy(p);A.deepEqual(t('n5').preds,[]);
+  t('a').dur=10;E.propagate(cal,p);t('a').dur=3;E.propagate(cal,p,true);A.equal(t('n5').start,'2026-12-17');const m=E.toActTemplate(cal,p,t('n2'),'m');A.equal(m.tasks.length,7);A.equal(m.tasks.find(q=>q.name===t('n5').name).parent,m.tasks.find(q=>q.name===t('n4').name).id);
+});
+test('sous-projets : un niveau, rangés sous leur projet, sans boucle',()=>{
+  const P=(id,parent='')=>({id,name:id,photo:'',color:0,parent,tasks:[]}),o=l=>{const d={...E.emptyDoc(),projects:l};E.tidyDoc(d);return d.projects.map(p=>p.id+(p.parent?'<'+p.parent:''));};
+  A.deepEqual(o([P('a'),P('b'),P('c','a'),P('d','c'),P('e','zz'),P('f','f')]),['a','c<a','d<a','b','e','f']);A.deepEqual(o([P('a','b'),P('b','a')]),['a','b']);
+});
+test('jalon déplacé sans repousser : liens en attente, y compris derrière une macro, puis réglés',()=>{
+  const mk=()=>({id:'p',name:'p',tasks:[T('a','2026-12-14',3),T('j','2026-12-16',0,{preds:[L('a')]}),T('b','2026-12-17',2,{preds:[L('j')]}),T('M','2026-12-14',1),T('k','2026-12-18',0,{parent:'M'}),T('c','2026-12-21',1,{preds:[L('M')]})]}),t=(p,id)=>p.tasks.find(q=>q.id===id),hold=p=>new Map(p.tasks.map(q=>[q.id,q.start]));let p=mk(),h=hold(p);E.propagate(cal,p);h=hold(p);
+  t(p,'a').dur=6;t(p,'k').start='2026-12-29';E.propagate(cal,p,false,h);A.equal(t(p,'j').start,'2026-12-21');A.equal(t(p,'b').start,'2026-12-17');A.equal(t(p,'b').preds[0].off,true);A.equal(t(p,'M').start,'2026-12-29');A.equal(t(p,'c').start,'2026-12-21');A.equal(t(p,'c').preds[0].off,true);E.settle(cal,p);A.equal(t(p,'b').preds[0].off,true);
+  t(p,'b').start='2026-12-22';E.propagate(cal,p);E.settle(cal,p);A.equal(t(p,'b').preds[0].off,undefined);delete t(p,'c').preds[0].off;E.propagate(cal,p);A.equal(t(p,'c').start,'2026-12-30');
+  p=mk();E.propagate(cal,p);h=hold(p);t(p,'b').start='2027-01-04';t(p,'c').preds=[L('b')];E.propagate(cal,p,false,h);A.equal(t(p,'c').preds[0].off,undefined);A.equal(t(p,'c').start,'2027-01-06');
+});
+test('réservation à confirmer : pas de conflit ferme, ni d’occupation, et jamais déplacée pour les autres', () => {
+  const d = E.normalize({ format: 'planwil', projects: [{ id: 'a', name: 'A', tasks: [{ id: 'x', name: 'x', start: '2027-01-04', dur: 5, moyen: true, prov: true }] }, { id: 'b', name: 'B', tasks: [{ id: 'y', name: 'y', start: '2027-01-06', dur: 5, moyen: true, prov: 'oui' }] }] }), cal = E.calendar(d.settings);
+  A.equal(d.projects[0].tasks[0].prov, true); A.ok(!('prov' in d.projects[1].tasks[0]));      // seule la valeur vraie compte
+  A.equal(E.conflicts(cal, d).length, 0); const s = E.conflicts(cal, d, true); A.equal(s.length, 1); A.equal(s[0].days, 3);
+  const j = E.fromISO('2027-01-04'); A.equal(E.usage(cal, d, [[j, j + 4]])[0].used, 3); A.equal(E.resolve(cal, structuredClone(d), { from: j }).length, 0);
+  delete d.projects[0].tasks[0].prov; A.equal(E.conflicts(cal, d).length, 1); A.equal(E.conflicts(cal, d, true).length, 0);
+});
+test('premiers créneaux libres', () => {
+  const d = E.normalize({ format: 'planwil', resource: { closures: [{ id: 'c', label: '', start: '2027-01-18', end: '2027-01-22' }] }, projects: [{ id: 'a', name: 'A', tasks: [{ id: 'x', name: 'x', start: '2027-01-06', dur: 3, moyen: true }, { id: 'z', name: 'z', start: '2027-01-25', dur: 2, moyen: true, prov: true }] }] }), cal = E.calendar(d.settings), f = E.fromISO('2027-01-04'), g = (n, o) => E.slots(cal, d, n, f, o).map(s => [E.toISO(s.start), s.end && E.toISO(s.end), s.days]);
+  A.deepEqual(g(2), [['2027-01-04', '2027-01-05', 2], ['2027-01-11', '2027-01-15', 5], ['2027-01-27', null, null]]); A.deepEqual(g(5, { n: 1 }), [['2027-01-11', '2027-01-15', 5]]); A.deepEqual(g(6), [['2027-01-27', null, null]]);
+  A.deepEqual(g(6, { firm: true }), [['2027-01-25', null, null]]); A.deepEqual(g(8, { but: 'x' })[0], ['2027-01-04', '2027-01-15', 10]);
+});
+test('liste collée : colonnes, niveaux, dates, guillemets', () => {
+  const P = t => E.parseList(t).rows.map(r => [r.name, r.level, r.dur, r.start && E.toISO(r.start), r.end && E.toISO(r.end)]);
+  A.deepEqual(P('Tâche\tDurée\tDébut\tFin\r\nA\t5 j\t12/01/2027\t\r\nB\t2,5\t\t20/01/27\r\n'), [['A', 0, 5, '2027-01-12', null], ['B', 0, 3, null, '2027-01-20']]);
+  A.deepEqual(P('Lot\t\t\n\tx\t3\n\ty\t0\nFin\t\t').map(x => x.slice(0, 3)), [['Lot', 0, null], ['x', 1, 3], ['y', 1, 0], ['Fin', 0, null]]); A.deepEqual(P('a\n  b\n      c\n  d').map(x => x[1]), [0, 1, 2, 1]);
+  A.deepEqual(P('"un ""deux""\ntrois"\t4')[0].slice(0, 3), ['un "deux" trois', 0, 4]); A.deepEqual(P('Revue;2027-02-30;3')[0].slice(0, 4), ['Revue', 0, 3, null]); A.deepEqual(P(''), []); A.deepEqual(P('\t12\n\t13'), []);
+  const r = E.parseList(Array.from({ length: 600 }, (_, i) => 'T' + i).join('\n')); A.equal(r.rows.length, 500); A.equal(r.cut, 100); A.equal(E.parseList('Nom\tFait\nA\t40 %\nB\t1').rows.map(x => x.done).join(), '40,1');
+  const cal = E.calendar({ workdays: [0, 1, 2, 3, 4], holidays: false }), l = E.fromList(cal, E.parseList('Lot\n  x\n  y\nz').rows, { from: E.fromISO('2027-01-04'), chain: true, dur: 2, moyen: true });
+  A.deepEqual(l.map(t => [t.name, t.start, t.moyen, t.preds.length]), [['Lot', '2027-01-04', false, 0], ['x', '2027-01-04', true, 0], ['y', '2027-01-06', true, 1], ['z', '2027-01-08', true, 1]]); A.equal(l[1].parent, l[0].id);
+  A.ok(E.fromList(cal, E.parseList('a\n b\n  c\n   d\n    e').rows, { from: 20000, parent: 'p', top: 3 }).every(t => t.parent));      // jamais plus de cinq niveaux
+});
+test('probabilité d’un jalon : bornée, gardée par la fusion, dans le journal', () => {
+  const S = require('../src/store.js'), d = v => E.normalize({ format: 'planwil', projects: [{ id: 'a', name: 'A', tasks: [{ id: 'x', name: 'x', start: '2027-01-04', dur: 0, prob: v }] }] }), g = v => d(v).projects[0].tasks[0].prob;
+  A.deepEqual([g(250), g(-3), g(60.4), g('60'), g(null)], [100, 0, 60, undefined, undefined]); const r = new S.Replica('p'); r.commit(q => { q.projects = d(60).projects; }); A.equal(r.doc.projects[0].tasks[0].prob, 60);
+  r.commit(q => { q.projects[0].tasks[0].prob = 0; }); A.match(r.log.at(-1).text, /Probabilité de « x » : 60 % → 0 %/); const o = new S.Replica('o'); o.merge(JSON.parse(JSON.stringify(r.ownData())), 'p'); A.equal(o.doc.projects[0].tasks[0].prob, 0); r.commit(q => { delete q.projects[0].tasks[0].prob; }); A.ok(r.doc.projects[0].tasks[0].prob == null); r.undo(); A.equal(r.doc.projects[0].tasks[0].prob, 0);
 });

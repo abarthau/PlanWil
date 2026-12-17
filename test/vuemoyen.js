@@ -16,6 +16,8 @@ require('./jour.js');const {chromium}=require('playwright'),path=require('path')
  await low.locator('text=Moteur M3 : Essais moteur').first().click();await W(200);await opened();A.equal(await p.locator('.insp').count(),1);await p.keyboard.press('Escape');await grp().click();await W();
  // un trou dans l'occupation reste visible : deux blocs
  await p.evaluate(()=>{__planwil.rep.commit(d=>{const t=d.projects[2].tasks.find(t=>t.name==='Essais d’endurance');t.preds[0].lag=10;Engine.propagate(Engine.calendar(d.settings),d.projects[2]);});});await p.evaluate(()=>__planwil.ui.view);await p.click('text=Aujourd’hui');await p.click('text=Tout voir');await W();A.equal(await p.locator(`.body .b[data-t="${M}"] .bar`).count(),2);A.equal(await rail.locator(`.b[data-t="${M}"]`).count(),2);if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/trou.png'});
+ // indisponibilité : rayée en gris derrière les activités, dans toutes les vues
+ A.equal(await p.locator('.body .indis').count(),1);const gris=await p.locator('.body .indis').boundingBox(),hach=await rail.locator('rect[fill="url(#hx)"]').boundingBox();A.ok(Math.abs(gris.x-hach.x)<1&&Math.abs(gris.width-hach.width)<1);await p.click('.plist .nav >> nth=0');await W();A.equal(await p.locator('.body .indis').count(),1);A.match(await p.locator('.foot').innerText(),/Indisponible/);
  // ailleurs, rien ne change
  await p.click('text=Tous les projets');await W();A.equal(await p.locator('[data-g]').count(),0);A.equal(await p.locator(`.body .b[data-t="${R}"]`).count(),1);
  A.deepEqual(errs,[]);console.log('ok  vue du moyen');await b.close();})().catch(e=>{console.error(e);process.exit(1)});

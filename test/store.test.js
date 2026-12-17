@@ -20,10 +20,10 @@ test('aléatoire : 3 postes convergent toujours',()=>{
       case 1:if(t)t.start='2027-01-'+(10+rnd(20));break;case 2:if(t&&!rnd(3)){p.tasks.splice(p.tasks.indexOf(t),1);p.tasks.forEach(x=>x.preds=x.preds.filter(l=>l.id!==t.id));}break;
       case 3:{const P=rnd(2)?p:d.projects[rnd(d.projects.length)],q=P.tasks[rnd(P.tasks.length||1)];if(t&&q&&!E.wouldLoop(E.all(d),q.id,t.id)&&!t.preds.some(l=>l.id===q.id))t.preds.push({id:q.id,type:rnd(2)?'FS':'SS',lag:rnd(3)});break;}
       case 4:if(t)t.dur=rnd(9);break;case 5:if(t){p.tasks.splice(p.tasks.indexOf(t),1);p.tasks.splice(rnd(p.tasks.length+1),0,t);}break;case 6:if(!rnd(12))d.projects.splice(d.projects.indexOf(p),1);break;case 7:if(d.projects.length<5)d.projects.push({id:E.uid(),name:'n'+i,color:1,tasks:[]});break;
-      case 8:d.settings.holidays=!rnd(2);break;case 9:case 10:{const q=p.tasks[rnd(p.tasks.length||1)];if(t&&q&&q!==t)t.parent=rnd(4)?q.id:'';}}});
+      case 8:if(rnd(2))d.settings.holidays=!rnd(2);else if(p){const q=d.projects[rnd(d.projects.length)];p.parent=rnd(3)?q.id:'';}break;case 9:case 10:{const q=p.tasks[rnd(p.tasks.length||1)];if(t&&q&&q!==t)t.parent=rnd(4)?q.id:'';}}});
     if(!rnd(6))r.undo();if(!rnd(10))r.redo();
     if(!rnd(5)){const o=rs[rnd(3)];if(o!==r)r.merge(JSON.parse(JSON.stringify(o.ownData())),o.client);}
-    {const x=JSON.parse(clean(r.doc));E.tidyDoc(x);E.propagate(E.calendar(x.settings),E.all(x));A.ok(!E.hasLoop(E.all(x)));A.equal(JSON.stringify(x),clean(r.doc));for(const p of r.doc.projects){A.ok(!E.hasLoop(p));let top='';for(const t of p.tasks){if(t.parent)A.equal(t.parent,top);else top=t.id;}}}
+    {const x=JSON.parse(clean(r.doc));E.tidyDoc(x);E.propagate(E.calendar(x.settings),E.all(x));A.ok(!E.hasLoop(E.all(x)));A.equal(JSON.stringify(x),clean(r.doc));for(const p of r.doc.projects){A.ok(!E.hasLoop(p));const at=[];for(const t of p.tasks){const n=E.level(p,t);A.ok(n<=5);at.length=n;if(n>1)A.equal(t.parent,at[n-1]);at[n]=t.id;}}}
     if(i%50===49){sync(...rs);A.equal(clean(rs[0].doc),clean(rs[1].doc));A.equal(clean(rs[0].doc),clean(rs[2].doc));}}
   const f=new S.Replica('z');rs.forEach(r=>f.merge(r.ownData(),r.client));A.equal(clean(f.doc),clean(rs[0].doc));A.ok(f.doc.projects.length);
 });
@@ -54,4 +54,18 @@ test('liens entre projets : repoussent, se fusionnent, une boucle à deux se rè
   const s=b.doc.projects[2].tasks[1].start;b.commit(d=>{d.projects[0].tasks[0].dur=30;});sync(a,b);A.ok(a.doc.projects[2].tasks[1].start>s);
   a.commit(d=>{d.projects[1].tasks[0].preds.push({id:B0,type:'FS',lag:0});});b.commit(d=>{d.projects[0].tasks[0].preds.push({id:C0,type:'FS',lag:0});});sync(a,b);A.equal(clean(a.doc),clean(b.doc));A.ok(!E.hasLoop(E.all(a.doc)));const n=a.doc.projects.flatMap(p=>p.tasks.flatMap(t=>t.preds)).length;A.equal(n,14);
   const was=JSON.stringify(a.doc.projects.map(p=>p.tasks.map(t=>t.preds)));a.commit(d=>{d.projects.splice(0,1);});sync(a,b);A.ok(b.doc.projects.every(p=>p.tasks.every(t=>t.preds.every(l=>b.doc.projects.some(q=>q.tasks.some(x=>x.id===l.id))))));A.equal(a.undo(),true);A.equal(JSON.stringify(a.doc.projects.map(p=>p.tasks.map(t=>t.preds))),was);
+});
+test('éléments communs : arrêts copiés, mis à jour et retirés sans doublon, logo, semaine, modèles, activités',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b'),im='data:image/png;base64,AAAA',go=p=>{let w=[];b.commit(d=>{w=S.copyShared(a,d,p);return w.length>0;});return w;};a.commit(load(E.sample()));b.commit(load(E.sample()));
+  a.commit(d=>{d.resource.logo=im;d.resource.brand=false;d.settings.workdays=[0,1,2,3];d.resource.closures=[{id:'f1',label:'Fermeture été',start:'2027-08-02',end:'2027-08-20'},{id:'f2',label:'Noël',start:'2027-12-24',end:'2027-12-31'},{id:'f3',label:'Étalonnage A',start:'2027-03-01',end:'2027-03-02'}];d.templates.push(E.toTemplate(E.calendar(d.settings),d.projects[0],'m1'));d.library.push({name:'Nettoyage',dur:2,moyen:true,notes:'',src:'',hidden:false});});
+  b.commit(d=>{d.resource.closures=[{id:'z',label:'noel',start:'2027-12-24',end:'2027-12-31'},{id:'y',label:'Propre à B',start:'2027-05-03',end:'2027-05-04'}];});const n0=b.doc.projects.length;
+  A.deepEqual(go({closures:['f1','f2']}),['1 arrêt ajouté']);A.deepEqual(b.doc.resource.closures.map(c=>c.id),['y','f1','z']);A.equal(b.doc.resource.logo,'');A.deepEqual(go({closures:['f1','f2']}),[]);
+  a.commit(d=>{d.resource.closures[1].end='2027-08-27';});A.deepEqual(go({closures:['f1']}),['1 arrêt modifié']);A.equal(b.doc.resource.closures.find(c=>c.id==='f1').end,'2027-08-27');
+  A.deepEqual(go({logo:true,week:true,templates:true,library:true}),['logo','semaine de travail','1 modèle','1 activité enregistrée']);A.equal(b.doc.resource.logo,im);A.equal(b.doc.resource.brand,false);A.deepEqual(b.doc.settings.workdays,[0,1,2,3]);A.equal(b.doc.templates.length,1);A.deepEqual(go({logo:true,week:true,templates:true,library:true}),[]);
+  a.commit(d=>{d.resource.closures=d.resource.closures.filter(c=>c.id!=='f1');});A.deepEqual(S.goneFrom(a,b.doc).map(c=>c.id),['f1']);A.deepEqual(go({closures:[]}),[]);A.deepEqual(go({gone:true}),['1 arrêt supprimé']);A.deepEqual(b.doc.resource.closures.map(c=>c.id),['y','z']);A.equal(b.doc.projects.length,n0);A.equal(b.undo(),true);A.equal(b.doc.resource.closures.length,3);
+});
+test('jalons : type déduit ou choisi, partagé, gardé par les modèles, valeurs inconnues écartées',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b');a.commit(load(E.sample()));sync(a,b);const v=r=>r.doc.projects[0].tasks.at(-1);A.equal(v(b).mil,undefined);A.equal(E.milKind(v(b)),'out');A.equal(E.milKind({preds:[]}),'in');
+  b.commit(d=>{d.projects[0].tasks.at(-1).mil='in';});sync(a,b);A.equal(E.milKind(v(a)),'in');A.match(b.log.at(-1).text,/jalon d’entrée/);a.commit(d=>{d.projects[0].tasks.at(-1).done=100;});A.match(a.log.at(-1).text,/Jalon « Validation » atteint/);a.undo();b.undo();sync(a,b);A.equal(E.milKind(v(a)),'out');
+  a.commit(d=>{d.projects[0].tasks.at(-1).mil='in';});const c=E.calendar(a.doc.settings),m=E.toTemplate(c,a.doc.projects[0],'m');A.equal(E.fromTemplate(c,m,'x',E.today(),0).tasks.at(-1).mil,'in');const x=structuredClone(a.doc);x.projects[0].tasks.at(-1).mil={};A.equal(E.normalize(x).projects[0].tasks.at(-1).mil,undefined);
 });
