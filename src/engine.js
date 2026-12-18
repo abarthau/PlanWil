@@ -2,6 +2,7 @@
    Les dates sont des numéros de jour entiers (jours depuis le 01/01/1970). */
 (function (root) {
   'use strict';
+  const Txt = typeof require === 'function' ? require('./texte.js') : Rich;
   const DAY = 86400000;
   /* Seules les vraies dates de 1990 à 2199 sont acceptées : une date absurde ferait parcourir des milliers d'années jour par jour */
   const fromISO = s => { const m = typeof s === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(s); if (!m || m[1] < 1990 || m[1] > 2199) return null; const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3])); return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] ? Math.round(d / DAY) : null; };
@@ -72,7 +73,7 @@
     const t0 = toISO(today());
     doc.projects = arr(raw.projects).map((p, i) => ({ id: str(p.id, uid()), name: str(p.name, 'Projet'), photo: photo(p.photo), color: Number.isInteger(p.color) ? p.color : i, parent: str(p.parent, ''), ...(Number.isFinite(p.ord) ? { ord: p.ord } : {}),
       tasks: arr(p.tasks).map(t => ({ id: str(t.id, uid()), name: str(t.name, ''), start: fromISO(t.start) != null ? t.start : t0,
-        dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, done: Math.min(100, Math.max(0, +t.done || 0)), notes: str(t.notes, ''), parent: str(t.parent, ''), ...milOf(t), ...(t.prov === true ? { prov: true } : {}), ...(Number.isFinite(t.prob) ? { prob: Math.min(100, Math.max(0, Math.round(t.prob))) } : {}), ...(Number.isFinite(t.ord) ? { ord: t.ord } : {}),
+        dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, done: Math.min(100, Math.max(0, +t.done || 0)), notes: str(t.notes, ''), parent: str(t.parent, ''), ...milOf(t), ...(t.prov === true ? { prov: true } : {}), ...(Number.isFinite(t.prob) ? { prob: Math.min(100, Math.max(0, Math.round(t.prob))) } : {}), ...pointOf(t), ...(Number.isFinite(t.ord) ? { ord: t.ord } : {}),
         preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)), ...(l.off === true ? { off: true } : {}) })) })) }));
     tidyDoc(doc);
     return doc;
@@ -93,6 +94,9 @@
      Tant que le type n'est pas choisi (champ mil), il se déduit : sans prédécesseur, c'est une entrée.
      prob : probabilité de tenir la date, de 0 à 100 %, absente si elle n'est pas renseignée.
      sym : symbole, « :nom » pour un dessin fourni, sinon un emoji ou deux caractères. */
+  /* commentaire d'avancement : pt = { t: texte, f: mise en forme, d: jour de la dernière revue, p: { t, f, d } texte de la revue précédente } */
+  const onePoint = x => x && typeof x === 'object' && fromISO(x.d) != null ? { ...Txt.make(str(x.t, '').slice(0, Txt.MAX), x.f), d: x.d } : null, pointOf = t => { const a = onePoint(t.pt), b = a && onePoint(t.pt.p); return a ? { pt: b ? { ...a, p: b } : a } : {}; };
+  function setPoint(t, text, day) { const o = t.pt, v = text && typeof text === 'object' ? Txt.make(text.t, text.f) : { t: String(text).trim().slice(0, Txt.MAX) }, old = o && (o.d === day || Txt.same(o, v) || !o.t ? o.p : { ...Txt.make(o.t, o.f), d: o.d }); t.pt = { ...v, d: day, ...(old ? { p: old } : {}) }; }
   const symOf = x => typeof x === 'string' && x.length <= 24 ? x.replace(/[\u0000-\u001f<>]/g, '').trim() : '', milOf = t => ({ ...(t.mil === 'in' || t.mil === 'out' ? { mil: t.mil } : {}), ...(symOf(t.sym) ? { sym: symOf(t.sym) } : {}) }), milKind = t => t.mil || (t.preds.length ? 'out' : 'in');
   /* ----- sous-projets : un projet peut en contenir d'autres (champ parent), sur un seul niveau ----- */
   const subs = (doc, p) => doc.projects.filter(q => q.parent === p.id), fam = (doc, p) => [p, ...subs(doc, p)];
@@ -386,7 +390,7 @@
 
   /* ----- journal : décrit en une phrase ce qui a changé entre deux états ----- */
   const MO = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], dateFr = iso => { const p = parts(fromISO(iso)); return (p.d === 1 ? '1er' : p.d) + ' ' + MO[p.m] + ' ' + p.y; };
-  function describe(a, b) {
+  function describe(a, b, full) {                  // full : toutes les lignes, chaque déplacement compris
     const out = [], q = t => `« ${t.name || 'Sans nom'} »`, where = new Map([...a.projects, ...b.projects].flatMap(p => p.tasks.map(t => [t.id, [p, t]]))), far = (id, p) => { const x = where.get(id); return !x ? '« ? »' : q(x[1]) + (x[0].id !== p.id ? ` (${x[0].name})` : ''); }, live = new Set(b.projects.flatMap(p => p.tasks.map(t => t.id))), pa = new Map(a.projects.map(p => [p.id, p])), pb = new Map(b.projects.map(p => [p.id, p])), was = new Map(a.projects.flatMap(p => p.tasks.map(t => [t.id, p]))), moved = []; let pid = '', tid = '';
     const say = (s, p, t) => { out.push(s); if (p && !pid) pid = p.id; if (t && !tid) tid = t.id; }, n = (k, s) => k + ' ' + s + (k > 1 ? 's' : '');
     for (const p of b.projects) if (!pa.has(p.id)) say(`${p.parent ? 'Sous-projet' : 'Projet'} ${q(p)} créé${p.tasks.length ? ` avec ${n(p.tasks.length, 'activité')}` : ''}`, p);
@@ -400,19 +404,19 @@
         const u = ta.get(t.id); if (!u) continue; const mac = hasKids.has(t.id);
         if (u.name !== t.name) say(`${q(u)} renommée ${q(t)}`, p, t);
         if (!mac) { if (u.dur !== t.dur) say(`Durée de ${q(t)} : ${n(u.dur, 'jour')} → ${n(t.dur, 'jour')}`, p, t); if (!t.dur && u.prob !== t.prob) say(`Probabilité de ${q(t)} : ${u.prob == null ? 'non renseignée' : u.prob + ' %'} → ${t.prob == null ? 'non renseignée' : t.prob + ' %'}`, p, t); if (!!u.prov !== !!t.prov) say(`${q(t)} ${t.prov ? 'est à confirmer' : 'est confirmée'}`, p, t); if (u.moyen !== t.moyen) say(`${q(t)} ${t.moyen ? 'occupe' : 'n’occupe plus'} ${b.resource.name}`, p, t); if ((u.sym || '') !== (t.sym || '') && !t.dur) say(`Symbole de ${q(t)} changé`, p, t); if ((u.mil || '') !== (t.mil || '') && !t.dur) say(`${q(t)} : jalon ${milKind(t) === 'in' ? 'd’entrée' : 'de sortie'}`, p, t); if (u.done !== t.done) say(!t.dur ? `Jalon ${q(t)} ${t.done >= 100 ? 'atteint' : 'non atteint'}` : `Avancement de ${q(t)} : ${u.done} % → ${t.done} %`, p, t); if (u.start !== t.start) moved.push([p, t, u.start]); }
-        if (u.notes !== t.notes) say(`Notes de ${q(t)} modifiées`, p, t);
+        if (u.notes !== t.notes) say(`Notes de ${q(t)} modifiées`, p, t); if (!Txt.same(u.pt, t.pt)) say(`Commentaire d’avancement de ${q(t)} modifié`, p, t); else if ((u.pt || 0).d !== (t.pt || 0).d) say(`${q(t)} passée en revue`, p, t);
         if ((u.parent || '') !== (t.parent || '')) say(t.parent ? `${q(t)} rangée dans ${q(by(t.parent))}` : `${q(t)} sortie de sa macro-activité`, p, t);
         for (const l of t.preds) { const k = u.preds.find(x => x.id === l.id); if (!k) say(`Lien ajouté : ${far(l.id, p)} → ${q(t)}`, p, t); else if (!!k.off !== !!l.off) say(`Lien ${far(l.id, p)} → ${q(t)} ${l.off ? 'mis en attente' : 'de nouveau appliqué'}`, p, t); else if (k.type !== l.type || k.lag !== l.lag) say(`Lien ${far(l.id, p)} → ${q(t)} modifié`, p, t); }
         for (const l of u.preds) if (live.has(l.id) && !t.preds.some(x => x.id === l.id)) say(`Lien retiré : ${far(l.id, p)} → ${q(t)}`, p, t);
       }
     }
-    if (moved.length) { if (moved.length > 1) { const o = new Map(topo(all(b)).map((t, i) => [t.id, i])); moved.sort((x, y) => o.get(x[1].id) - o.get(y[1].id)); const m = new Set(moved.map(x => x[1].id)), i = moved.findIndex(x => !x[1].preds.some(l => m.has(l.id))); if (i > 0) moved.unshift(moved.splice(i, 1)[0]); } const [p, t, from] = moved[0]; if (!out.length) say(`${q(t)} déplacée du ${dateFr(from)} au ${dateFr(t.start)}${moved.length > 1 ? `, ${n(moved.length - 1, 'autre')} décalée${moved.length > 2 ? 's' : ''}` : ''}`, p, t); else out.push(`${n(moved.length, 'activité')} décalée${moved.length > 1 ? 's' : ''}`); }
+    if (full) for (const [p, t, from] of moved) say(`${q(t)}${moved.some(x => x[0].id !== p.id) ? ` (${p.name})` : ''} : du ${dateFr(from)} au ${dateFr(t.start)}`, p, t); else if (moved.length) { if (moved.length > 1) { const o = new Map(topo(all(b)).map((t, i) => [t.id, i])); moved.sort((x, y) => o.get(x[1].id) - o.get(y[1].id)); const m = new Set(moved.map(x => x[1].id)), i = moved.findIndex(x => !x[1].preds.some(l => m.has(l.id))); if (i > 0) moved.unshift(moved.splice(i, 1)[0]); } const [p, t, from] = moved[0]; if (!out.length) say(`${q(t)} déplacée du ${dateFr(from)} au ${dateFr(t.start)}${moved.length > 1 ? `, ${n(moved.length - 1, 'autre')} décalée${moved.length > 2 ? 's' : ''}` : ''}`, p, t); else out.push(`${n(moved.length, 'activité')} décalée${moved.length > 1 ? 's' : ''}`); }
     if (a.resource.name !== b.resource.name) say(`Moyen renommé ${q(b.resource)}`); if ((a.resource.photo || '') !== (b.resource.photo || '')) say('Photo du moyen modifiée'); if ((a.resource.logo || '') !== (b.resource.logo || '')) say(b.resource.logo ? 'Logo changé' : 'Logo d’origine rétabli'); else if ((a.resource.brand !== false) !== (b.resource.brand !== false)) say(`Nom « PlanWil » ${b.resource.brand ? 'affiché' : 'masqué'} à côté du logo`);
     if (JSON.stringify(a.resource.closures) !== JSON.stringify(b.resource.closures)) say('Indisponibilités du moyen modifiées');
     if (a.settings.workdays.join() !== b.settings.workdays.join() || a.settings.holidays !== b.settings.holidays) say('Semaine de travail modifiée'); if (JSON.stringify(a.settings.auto) !== JSON.stringify(b.settings.auto) && b.settings.auto) say(b.settings.auto.min ? `Sauvegarde automatique : toutes les ${b.settings.auto.min} min, ${n(b.settings.auto.keep, 'copie')}` : 'Sauvegarde automatique arrêtée'); if (!!a.settings.outlook !== !!b.settings.outlook) say(`Synchronisation Outlook ${b.settings.outlook ? 'activée' : 'désactivée'}`);
     for (const m of b.templates) if (!a.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} enregistré`); for (const m of a.templates) if (!b.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} supprimé`);
     if (!out.length) { if (JSON.stringify(a.templates) !== JSON.stringify(b.templates)) say('Modèle mis à jour'); else if (JSON.stringify(a.library) !== JSON.stringify(b.library)) say('Activités enregistrées modifiées'); else say('Ordre modifié'); }
-    const text = out.slice(0, 4).join(' ; ') + (out.length > 4 ? ` ; et ${n(out.length - 4, 'autre')} changement${out.length > 5 ? 's' : ''}` : ''); return { text: text.slice(0, 400), p: pid, t: tid };
+    const text = out.slice(0, 4).join(' ; ') + (out.length > 4 ? ` ; et ${n(out.length - 4, 'autre')} changement${out.length > 5 ? 's' : ''}` : ''); return { text: text.slice(0, 400), p: pid, t: tid, ...(full ? { list: out } : {}) };
   }
 
   /* ----- agenda : événements sur la journée entière (end exclu) ----- */
@@ -451,6 +455,6 @@
     return d;
   }
 
-  const api = { index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
+  const api = { index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, setPoint, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

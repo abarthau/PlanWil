@@ -2,6 +2,7 @@
 
 ## 1.1.0
 
+- Dossiers de travail partagés : proposez un planning à vos collègues, ils le trouvent sur la page d'accueil et l'ouvrent d'un clic après la première fois.
 - Jusqu'à cinq niveaux d'activités : une macro-activité peut en contenir d'autres.
 - Sous-projets : un projet peut en regrouper d'autres, avec leurs propres activités et leur couleur.
 - Une teinte par niveau, dans toutes les apparences et dans les exports.
@@ -32,14 +33,20 @@
 - Aperçu de l'export en diapositives.
 - Exports favoris : un réglage et son format, relancés d'un clic. La fenêtre d'export est allégée.
 - Nouvelle page **À faire** : retards, cette semaine et les suivantes, tous projets confondus, à imprimer ou à exporter.
+- Nouvelle page **Revue** : passer sur les jalons, puis les activités de premier niveau, pour mettre à jour les dates et un commentaire d'avancement.
+- Commentaires mis en forme : gras, italique, souligné, rouge, puces, numérotation et retraits, repris dans tous les formats du reporting.
+- Correcteur orthographique français intégré : il fonctionne sans connexion et n'envoie aucun texte.
+- Planning joint au reporting, au niveau de détail choisi.
+- **Reporting** tiré de cette revue : à copier dans un message, en PDF, en Excel ou en tableau PowerPoint modifiable.
 - Recherche dans tous les projets et dans les notes : Ctrl + F.
 - Coller une liste d'activités copiée dans Excel, avec ses durées, ses dates et ses niveaux.
 - **Trouver un créneau…** : les premières périodes où le moyen est libre assez longtemps.
 - Réservation à confirmer : en pointillés, sans créer de conflit.
 - **Tous les moyens** : l'occupation de chaque planning sur un seul écran, avec le premier créneau libre.
 - Liste de gauche allégée : simulation, tous les moyens, journal, sauvegardes, réglages et changement de planning sont réunis dans un **Menu** repliable. **Masquer les colonnes** est maintenant en haut du tableau.
+- Journal : supprimer une action et ses conséquences dans le planning, après en avoir vu la liste. Ce qui a été modifié depuis est gardé, et l'action peut être rétablie.
 - Au survol d'une barre : avancement, liens, conflits et notes.
-- Protection des données : bouton pour effacer ce que garde le navigateur, correcteur orthographique désactivé, et une page du wiki qui détaille ce qui est enregistré et où.
+- Protection des données : bouton pour effacer ce que garde le navigateur, correcteur du navigateur désactivé, et une page du wiki qui détaille ce qui est enregistré et où.
 - Corrigé : l'export des jalons portait le nom de l'utilisateur même quand cette option était décochée.
 
 ## 1.0.0

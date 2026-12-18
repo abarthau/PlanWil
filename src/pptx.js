@@ -92,7 +92,15 @@ const Pptx = (() => {
   const theme = HEAD + `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="PlanWil"><a:themeElements><a:clrScheme name="PlanWil">${CLR.map(([n, c]) => `<a:${n}><a:srgbClr val="${c}"/></a:${n}>`).join('')}</a:clrScheme><a:fontScheme name="PlanWil">${font('majorFont')}${font('minorFont')}</a:fontScheme><a:fmtScheme name="PlanWil"><a:fillStyleLst>${ph.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${[6350, 12700, 19050].map(w => `<a:ln w="${w}">${ph}</a:ln>`).join('')}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${ph.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
   const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
-  /* pages : dessins { el, W, H, title } ; logo : dessin du logo ; widthOf : largeur d'un texte en 12 px ; tpl : modèle lu par template(), lay : sa disposition, keep : garder ses diapositives, foot : pied de page */
+  /* Tableau natif, modifiable dans PowerPoint. cols : largeurs ; rows : { h, cells: [{ t, b, c, fill, span, sz }] } ; paras à la place de t : lignes mises en forme (voir Rich.blocks) */
+  const CELL = { x: 70000, y: 36000 }, LIST = 160000;
+  function table({ cols, rows }, box, id, theme) {
+    const face = theme ? '<a:latin typeface="+mn-lt"/>' : '<a:latin typeface="Segoe UI"/><a:cs typeface="Segoe UI"/>', no = ['L', 'R', 'T'].map(k => `<a:ln${k} w="0"><a:noFill/></a:ln${k}>`).join('');
+    const cell = c => { const rp = `lang="fr-FR" sz="${Math.round((c.sz || 11) * 100)}" b="${c.b ? 1 : 0}" dirty="0"`, look = solid(c.c || '#15181b') + face; const para = q => { const lv = (q.lv || 0) + 1, m = q.k ? ` marL="${lv * LIST}" indent="${q.cont ? 0 : -LIST}"` : '', bu = !q.k ? '' : q.cont ? '<a:buNone/>' : q.k === 'o' ? `<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"${q.n > 1 ? ` startAt="${q.n}"` : ''}/>` : `<a:buFont typeface="Arial"/><a:buChar char="${q.lv ? '–' : '•'}"/>`; return `<a:p>${q.k ? `<a:pPr${m}>${bu}</a:pPr>` : ''}${q.runs.length ? q.runs.map(r => `<a:r><a:rPr lang="fr-FR" sz="${Math.round((c.sz || 11) * 100)}" b="${r.b ? 1 : 0}" i="${r.i ? 1 : 0}"${r.u ? ' u="sng"' : ''} dirty="0">${solid(r.r ? Rich.RED : r.soft ? '#555d66' : '#15181b') + face}</a:rPr><a:t>${esc(r.t)}</a:t></a:r>`).join('') : `<a:endParaRPr ${rp}/>`}</a:p>`; }; return `<a:tc${c.span > 1 ? ` gridSpan="${c.span}"` : ''}><a:txBody><a:bodyPr/><a:lstStyle/>${c.paras ? c.paras.map(para).join('') : String(c.t ?? '').split('\n').map(s => s ? `<a:p><a:r><a:rPr ${rp}>${look}</a:rPr><a:t>${esc(s)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr ${rp}/></a:p>`).join('')}</a:txBody><a:tcPr marL="${CELL.x}" marR="${CELL.x}" marT="${CELL.y}" marB="${CELL.y}">${no}<a:lnB w="6350">${solid('#c9cfd4')}</a:lnB>${c.fill ? solid(c.fill) : '<a:noFill/>'}</a:tcPr></a:tc>` + '<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="fr-FR"/></a:p></a:txBody><a:tcPr/></a:tc>'.repeat(Math.max(0, (c.span || 1) - 1)); };
+    return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Tableau"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${cols.reduce((a, b) => a + b, 0)}" cy="${rows.reduce((a, r) => a + r.h, 0)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${cols.map(w => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${rows.map(r => `<a:tr h="${r.h}">${r.cells.map(cell).join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  }
+
+  /* pages : dessins { el, W, H, title }, avec ou à la place un tableau (table) ; logo : dessin du logo ; widthOf : largeur d'un texte en 12 px ; tpl : modèle lu par template(), lay : sa disposition, keep : garder ses diapositives, foot : pied de page */
   async function build(pages, { title, author, widthOf, logo, tpl, lay, keep, foot }) {
     const media = new Map(), L = tpl && layoutOf(tpl, lay);
     for (const e of [...pages, ...(logo ? [logo] : [])].flatMap(p => [...p.el.querySelectorAll('image')])) {
@@ -102,7 +110,7 @@ const Pptx = (() => {
     }
     const geo = L || BASE, S = pages.map(p => {
       const rels = []; let id = 2, xml = L && !L.ph ? textSp(2, 'Titre', '', `<a:r><a:rPr lang="fr-FR" sz="2000" b="1"/><a:t>${esc(p.title)}</a:t></a:r>`, `<a:xfrm><a:off x="${geo.title.x}" y="${geo.title.y}"/><a:ext cx="${geo.title.w}" cy="${geo.title.h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`) : textSp(2, 'Titre', L ? L.ph : '<p:ph type="title"/>', run(p.title));
-      if (logo && geo.logo) { const q = shapes(logo, geo.logo, media, widthOf, id, rels); xml += q.xml; id = q.id; } const q = shapes(p, geo.area, media, widthOf, id, rels, !!L); xml += q.xml; id = q.id;
+      if (logo && geo.logo) { const q = shapes(logo, geo.logo, media, widthOf, id, rels); xml += q.xml; id = q.id; } const q = shapes(p, geo.area, media, widthOf, id, rels, !!L); xml += q.xml; id = q.id; if (p.table) xml += table(p.table, geo.area, ++id, !!L);
       if (L) { if (L.ftr && (foot || L.ftr.t)) xml += textSp(++id, 'Pied de page', L.ftr.ph, run(foot || L.ftr.t)); if (L.num) xml += textSp(++id, 'Numéro', L.num.ph, '<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="fr-FR"/><a:t>‹N°›</a:t></a:fld>'); }
       return { xml, rels };
     }), now = new Date().toISOString().slice(0, 19) + 'Z', ov = (p, t) => `<Override PartName="/${p}" ContentType="${t}"/>`;
@@ -169,5 +177,5 @@ const Pptx = (() => {
     for (const e of [...CE.children]) if (e.localName === 'Override') { const p = e.getAttribute('PartName').slice(1); if (!live.has(p)) e.remove(); else if (p === tpl.main) e.setAttribute('ContentType', CT + 'presentation.main+xml'); } z.set('[Content_Types].xml', ser(C));
     return new Blob(zip([...z].filter(([k]) => live.has(k)).sort((a, b) => (b[0] === '[Content_Types].xml') - (a[0] === '[Content_Types].xml'))), { type: CT + 'presentation' });
   }
-  return { build, zip, esc, template, layoutOf, BASE };
+  return { build, zip, esc, template, layoutOf, BASE, CELL, LIST };
 })();

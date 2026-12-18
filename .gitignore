@@ -7,6 +7,9 @@ planning-*.json
 poste-*.json
 present-*.json
 
+# Liste des dossiers partagés : elle contient les chemins de votre réseau
+[Pp]lan[Ww]il-partages.css
+
 # Exports et anciennes versions rangés à la racine
 /*.xlsx
 /*.pptx

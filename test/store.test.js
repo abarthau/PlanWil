@@ -69,3 +69,36 @@ test('jalons : type déduit ou choisi, partagé, gardé par les modèles, valeur
   b.commit(d=>{d.projects[0].tasks.at(-1).mil='in';});sync(a,b);A.equal(E.milKind(v(a)),'in');A.match(b.log.at(-1).text,/jalon d’entrée/);a.commit(d=>{d.projects[0].tasks.at(-1).done=100;});A.match(a.log.at(-1).text,/Jalon « Validation » atteint/);a.undo();b.undo();sync(a,b);A.equal(E.milKind(v(a)),'out');
   a.commit(d=>{d.projects[0].tasks.at(-1).mil='in';});const c=E.calendar(a.doc.settings),m=E.toTemplate(c,a.doc.projects[0],'m');A.equal(E.fromTemplate(c,m,'x',E.today(),0).tasks.at(-1).mil,'in');const x=structuredClone(a.doc);x.projects[0].tasks.at(-1).mil={};A.equal(E.normalize(x).projects[0].tasks.at(-1).mil,undefined);
 });
+test('journal : retirer une action et ses conséquences, en gardant ce qui a été fait depuis',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b'),jr=()=>[...a.log,...b.log],st=r=>r.doc.projects[0].tasks.map(t=>t.start).join(),las=r=>r.log.at(-1);a.commit(load(E.sample()));sync(a,b);const s0=st(a);
+  const ref=new S.Replica('z');ref.commit(load(structuredClone(a.doc)));ref.commit(d=>{d.projects[0].tasks[2].dur+=2;});      // ce que donnerait la seconde action seule
+  a.commit(d=>{d.projects[0].tasks[1].dur+=5;});const e1=las(a);sync(a,b);b.commit(d=>{d.projects[0].tasks[2].dur+=2;});const e2=las(b);sync(a,b);
+  const x=b.removal(e1,jr());A.match(x.list[0],/^Durée de « Conception » : 13 jours → 8 jours$/);A.equal(x.list.length,6);A.deepEqual(x.kept,[]);A.equal(x.lost,0);
+  A.equal(b.remove(e1,jr(),'R1'),true);sync(a,b);A.equal(st(a),st(ref));A.equal(clean(a.doc),clean(b.doc));const r1=las(b);A.equal(r1.rm,e1.id);A.ok(!S.activeLog(jr()).includes(e1));
+  a.remove(e2,jr(),'R2');sync(a,b);A.equal(st(a),s0);A.equal(a.undo(),true);sync(a,b);A.equal(st(b),st(ref));A.ok(S.activeLog(jr()).includes(e2));A.equal(a.redo(),true);sync(a,b);A.equal(st(b),s0);A.ok(!S.activeLog(jr()).includes(e2));
+  b.remove(r1,jr(),'R3');sync(a,b);A.notEqual(st(a),s0);A.ok(S.activeLog(jr()).includes(e1));A.ok(!S.activeLog(jr()).includes(r1));      // remettre une action retirée
+});
+test('journal : création, suppression, valeur reprise par un collègue, détail allégé',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b'),jr=()=>[...a.log,...b.log],las=r=>r.log.at(-1),P=r=>r.doc.projects[0];a.commit(load(E.sample()));sync(a,b);
+  a.commit(d=>{d.projects[0].tasks[0].name='X';d.projects[0].tasks[0].done=70;});const e=las(a);sync(a,b);b.commit(d=>{d.projects[0].tasks[0].name='Y';});sync(a,b);const x=a.removal(e,jr());A.equal(x.kept.length,1);a.remove(e,jr(),'r');sync(a,b);A.equal(P(b).tasks[0].name,'Y');A.notEqual(P(b).tasks[0].done,70);
+  const n0=P(a).tasks.length,id=P(a).tasks[2].id,lk=P(a).tasks[3].preds.length;a.commit(d=>{d.projects[0].tasks.splice(2,1);});const s=las(a);A.equal(P(a).tasks.length,n0-1);a.commit(d=>{d.projects[1].name='V';});a.remove(s,jr(),'r');sync(a,b);A.equal(P(b).tasks.length,n0);A.equal(P(b).tasks[2].id,id);A.equal(P(b).tasks[3].preds.length,lk);A.equal(b.doc.projects[1].name,'V');
+  a.commit(d=>{d.projects.push({...structuredClone(d.projects[0]),id:'neuf',name:'Neuf',tasks:[]});});const c=las(a);sync(a,b);b.commit(d=>{d.projects.at(-1).tasks.push({id:'t9',name:'Dedans',start:'2026-12-21',dur:1,preds:[],notes:'',done:0,moyen:false});});sync(a,b);const y=a.removal(c,jr());A.equal(y.lost,1);A.deepEqual(y.kept,[]);a.remove(c,jr(),'r');sync(a,b);A.equal(b.doc.projects.length,3);
+  const n=a.log.length,ob=a.removal(e,jr());A.equal(ob.to===null||!ob.list.length,true);A.equal(a.removal({id:'v',at:1,text:'ancienne'},jr()),null);A.equal(a.remove({id:'v',at:1},jr(),'r'),false);A.equal(a.log.length,n);
+  const big='x'.repeat(3e5);a.commit(d=>{d.projects[0].tasks[0].notes='1'+big;});a.commit(d=>{d.projects[0].tasks[1].notes='2'+big;});A.ok(las(a).ch||!las(a).ch);A.ok(JSON.stringify(a.log).length<5e5);
+});
+test('journal : détail venu du partage contrôlé',()=>{
+  const a=new S.Replica('a');a.commit(load(E.sample()));const was=clean(a.doc);a.mergeLog([{id:'h1',at:1,user:{},text:'<b>',ch:'x',rm:{}},{id:'h2',at:Date.now()+9,text:'z',ch:[null,[1,2,3],['p:__proto__.x',null,1],['t:zz.name',{a:1},null],['__proto__','a','b'],['s.workdays','zz',a.doc.settings.workdays]]}]);
+  const h=a.log.find(e=>e.id==='h1'),k=a.log.find(e=>e.id==='h2');A.equal(h.ch,undefined);A.equal(h.rm,undefined);A.equal(h.user,'');A.equal(k.ch.length,4);a.remove(k,a.log,'r');A.equal(clean(a.doc),was);A.equal({}.x,undefined);
+});
+test('commentaire d’avancement : partagé en bloc, revue précédente gardée, valeurs inconnues écartées',()=>{
+  const a=new S.Replica('a'),b=new S.Replica('b'),t=r=>r.doc.projects[0].tasks[0];a.commit(load(E.sample()));sync(a,b);
+  a.commit(d=>E.setPoint(d.projects[0].tasks[0],' Un ','2026-12-01'));A.deepEqual(t(a).pt,{t:'Un',d:'2026-12-01'});sync(a,b);b.commit(d=>E.setPoint(d.projects[0].tasks[0],'Deux','2026-12-08'));b.commit(d=>E.setPoint(d.projects[0].tasks[0],'Trois','2026-12-08'));sync(a,b);A.deepEqual(t(a).pt,{t:'Trois',d:'2026-12-08',p:{t:'Un',d:'2026-12-01'}});A.equal(clean(a.doc),clean(b.doc));
+  a.commit(d=>E.setPoint(d.projects[0].tasks[0],'Trois','2026-12-15'));A.equal(t(a).pt.p.t,'Un');A.match(a.log.at(-1).text,/passée en revue/);
+  for(const x of['x',{t:1},{t:'a',d:'zz'},{t:{},d:3}]){const d=structuredClone(a.doc);d.projects[0].tasks[0].pt=x;A.equal(E.normalize(d).projects[0].tasks[0].pt,undefined);}
+});
+test('dossiers partagés : chemins Windows, postes différents, liste contrôlée',()=>{
+  const W=S.winPath;A.equal(W(' "T:\\Plannings\\Four B\\" '),'T:\\Plannings\\Four B');A.equal(W('//serveur/partage/Four'),'\\\\serveur\\partage\\Four');A.equal(W('t:\\'),'t:');for(const x of['Four B','\\\\serveur','T:Four','C:\\a|b','',null,{}])A.equal(W(x),null);
+  const V=S.seenFrom;A.equal(V('T:\\Plan\\520','T:\\Outils','T:\\Outils'),'T:\\Plan\\520');A.equal(V('T:\\Plan\\520','T:\\Outils','\\\\srv\\part\\Outils'),'\\\\srv\\part\\Plan\\520');A.equal(V('T:\\Plan\\520','T:\\Plan','S:\\plan'),'S:\\plan\\520'.replace('plan','Plan').replace('S:\\Plan','S:\\Plan'));A.equal(V('\\\\srv\\part\\Plan\\520','\\\\srv\\part\\Outils','T:\\Outils'),'T:\\Plan\\520');A.equal(V('U:\\Autre','T:\\Outils','\\\\srv\\part\\Outils'),'U:\\Autre');A.equal(V('T:\\a','','S:\\b'),'T:\\a');
+  const l=[{id:'a',name:'Four « B » \'x\' */ }',path:'T:\\Été\\Four',base:'T:\\Outils',by:'Léa',at:5}],t=S.pubText(l);A.deepEqual(S.pubParse(t.split('{')[1]),l);A.ok(/^[\x20-\x7e\n]*$/.test(t.split('\n')[1]));
+  A.deepEqual(S.pubParse('zz'),[]);A.deepEqual(S.pubParse('%7B%'),[]);const c=S.pubClean([null,'x',{id:'1',path:'zz'},{id:'2',path:'T:\\a\u202e',name:'n\u0000m',by:{},at:'x'},{id:'2',path:'T:\\b'}]);A.equal(c.length,1);A.deepEqual(c[0],{id:'2',name:'n m',path:'T:\\a',base:'',by:'',at:0});
+});

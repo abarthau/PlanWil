@@ -29,7 +29,7 @@
       if (!raw) fixOrder(p.tasks);
       for (const t of p.tasks) {
         const q = 't:' + t.id + '.'; f.set(q + 'x', 1); f.set(q + 'p', p.id); f.set(q + 'parent', t.parent || '');
-        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null);
+        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null); f.set(q + 'pt', t.pt || null);
         for (const l of t.preds) f.set('l:' + t.id + ':' + l.id, { type: l.type, lag: l.lag, ...(l.off ? { off: true } : {}) });
       }
     }
@@ -42,8 +42,8 @@
     for (const [k, v] of a) if (!b.has(k) && isExistence(k)) out.push([k, v, null]);
     return out;
   }
-  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
-  function materialize(map) {
+  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
+  function materialize(map, still) {              // still : sans décaler les dates
     const raw = { format: 'planwil', version: 1, resource: { closures: [] }, settings: {}, library: [], templates: [], projects: [] }, P = new Map(), T = new Map(), links = [];
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
     for (const [k, e] of map) {
@@ -62,11 +62,12 @@
     raw.resource.closures.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
     raw.projects.sort(byOrd); raw.projects.forEach(p => p.tasks.sort(byOrd));
     const doc = E.normalize(raw), cal = E.calendar(doc.settings);
-    E.propagate(cal, E.all(doc));
+    if (!still) E.propagate(cal, E.all(doc));
     return doc;
   }
 
   /* ----- réplique en mémoire ----- */
+  const sizes = new WeakMap(), sizeOf = e => { let n = sizes.get(e.ch); if (n == null) sizes.set(e.ch, n = JSON.stringify(e.ch).length); return n; };
   const newer = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[2] > b[2]);
   class Replica {
     constructor(client) { this.client = client; this.map = new Map(); this.own = new Map(); this.clock = 0; this.undoStack = []; this.redoStack = []; this.log = []; this.user = ''; this.refresh(); }
@@ -84,24 +85,46 @@
       if (n) this.refresh(); return n;
     }
     write(changes) { const ts = this.tick(); for (const [k, v] of changes) { const e = [ts, v, this.client]; this.map.set(k, e); this.own.set(k, e); } this.refresh(); }
-    /* aperçu du résultat d'une modification, sans l'enregistrer */
+    /* aperçu du résultat d'une modification, sans l'enregistrer ; asked : dates voulues, avant décalage par les liens */
     preview(fn, hold) {                        // hold : les jalons qui bougent ne repoussent pas le reste
       const d = structuredClone(this.doc), r = fn(d); if (r === false) return null;
-      const cal = E.calendar(d.settings); E.tidyDoc(d); E.propagate(cal, E.all(d), false, hold ? new Map(E.all(this.doc).tasks.map(t => [t.id, t.start])) : null); E.settle(cal, E.all(d)); return d;
+      const cal = E.calendar(d.settings); E.tidyDoc(d); this.asked = new Map(E.all(d).tasks.map(t => [t.id, t.start])); E.propagate(cal, E.all(d), false, hold ? new Map(E.all(this.doc).tasks.map(t => [t.id, t.start])) : null); E.settle(cal, E.all(d)); return d;
     }
     commit(fn, tag, hold) {
       const before = flatten(this.doc, true), d = this.preview(fn, hold); if (!d) return false;
       E.archive(this.doc, d);
-      const ch = diff(before, flatten(d)); if (!ch.length) return false;
+      const ch = diff(before, flatten(d)); if (!ch.length) return false; for (const c of ch) if (c[0].endsWith('.start') && c[2] != null) { const q = this.asked.get(c[0].slice(2, -6)); if (c[1] == null && q && q !== c[2]) c[1] = q; if (q === c[1]) c[3] = 1; }      // 1 : simple conséquence des liens
       const was = this.doc, last = this.undoStack[this.undoStack.length - 1], now = Date.now(); this.write(ch.map(c => [c[0], c[2]]));
-      if (tag && last && last.tag === tag && now - last.at < 3000 && last.was) { const k = this.log[this.log.length - 1]; if (k) Object.assign(k, E.describe(last.was, this.doc), { at: now }); } else this.note(E.describe(was, this.doc));
+      if (tag && last && last.tag === tag && now - last.at < 3000 && last.was) { const k = this.log[this.log.length - 1]; if (k) Object.assign(k, E.describe(last.was, this.doc), { at: now }); } else this.note({ ...E.describe(was, this.doc), ch });
       if (tag && last && last.tag === tag && now - last.at < 3000) {
-        for (const c of ch) { const o = last.ch.find(x => x[0] === c[0]); if (o) o[2] = c[2]; else last.ch.push(c); } last.at = now;
+        for (const c of ch) { const o = last.ch.find(x => x[0] === c[0]); if (o) { o[2] = c[2]; if (!c[3]) o.length = 3; } else last.ch.push(c); } last.at = now; const k = this.log[this.log.length - 1]; if (k && k.ch) { k.ch = last.ch.map(c => [...c]); this.slim(); }
       } else { this.undoStack.push({ ch, tag, at: now, was: tag ? was : null }); if (this.undoStack.length > 200) this.undoStack.shift(); }
       this.redoStack = []; return true;
     }
     /* journal : seules les lignes écrites par ce poste sont gardées ici */
-    note(e) { this.log.push({ id: E.uid(), at: Date.now(), user: this.user, ...e }); if (this.log.length > 300) this.log.splice(0, this.log.length - 300); }
+    note(e) { const z = this.log[this.log.length - 1]; this.log.push({ id: E.uid(), at: Math.max(Date.now(), z ? z.at + 1 : 0), user: this.user, ...e }); if (this.log.length > 300) this.log.splice(0, this.log.length - 300); if (e.ch) this.log[this.log.length - 1].ch = e.ch.map(c => [...c]); this.slim(); }
+    /* Le détail (ch) permet de retirer une action. Seul le plus récent est gardé : 400 000 caractères en tout, pour un fichier léger. */
+    slim() { let n = 0; for (let i = this.log.length - 1; i >= 0; i--) { const e = this.log[i]; if (!e.ch) continue; n += sizeOf(e); if (n > 4e5) delete e.ch; } }
+    /* Retirer une action du journal : ce que deviendrait le planning.
+       Une valeur changée depuis est gardée, sauf une date que seuls les liens ont déplacée : elle est recalculée. */
+    removal(e, journal = this.log) {
+      if (!e.ch) return null; const cur = k => { const x = this.map.get(k); return x ? x[1] ?? null : null; }, map = new Map(this.map), kept = [], lib = e.ch.every(c => c[0][0] === 'b'), later = new Map(), all = [...journal].sort((x, y) => x.at - y.at), on = new Set(activeLog(all.filter(x => x.id !== e.id))); let n = 0;
+      const past = (k, v, at) => { for (let i = all.length - 1; i >= 0; i--) { const x = all[i], c = x.at < at && x.id !== e.id && x.ch && x.ch.find(c => c[0] === k); if (!c) continue; if (on.has(x) || !same(c[2], v)) break; v = c[1]; } return v; };      // valeur d'avant, sans l'effet des actions déjà retirées
+      for (const x of all) if (x.ch && x.id !== e.id && x.at >= e.at) for (const c of x.ch) if (!later.has(c[0])) later.set(c[0], Object.assign([c], { at: x.at })); else later.get(c[0]).push(c);
+      for (const [k, a0, b] of e.ch) {
+        if (k[0] === 'b' && !lib) continue; const v = cur(k), a = past(k, a0, e.at); if (same(v, a)) continue; const l = later.get(k);
+        if (same(v, b) || (isExistence(k) && a == null) || (k.endsWith('.start') && l && l.every(c => c[3]))) { map.set(k, [0, a, '']); n++; } else if (!k.endsWith('.ord')) kept.push(k);
+      }
+      const mine = new Set(e.ch.map(c => c[0])); for (const [k, l] of later) if (n && !mine.has(k) && k.endsWith('.start') && l[0][1] != null && l.every(c => c[3]) && same(cur(k), l[l.length - 1][2])) map.set(k, [0, past(k, l[0][1], l.at), '']);      // décalée depuis par les liens : à recalculer aussi
+      for (const [k] of e.ch) if (k[0] === 't' && k.endsWith('.x') && n && map.get(k)[1]) { for (const f of TA) { const q = k.slice(0, -1) + f; if (f !== 'x' && cur(q) != null) map.set(q, [0, past(q, cur(q), Infinity), '']); } const id = k.slice(2, -2); for (const x of all) if (x.ch) for (const [q] of x.ch) if (q[0] === 'l' && q.slice(2).split(':').includes(id) && map.get(q) && map.get(q)[1] == null) map.set(q, [0, past(q, null, Infinity), '']); }      // activité qui revient : sans l'effet des actions retirées pendant son absence
+      const to = materialize(map, true), doc = n ? this.preview(d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, structuredClone(to)); }) : null; if (!doc) return { to: null, list: [], kept: [], lost: 0 };
+      const own = new Set(e.ch.filter(c => c[0].endsWith('.x')).map(c => c[0].slice(2, -2))), ids = new Set(E.all(doc).tasks.map(t => t.id)), changed = diff(flatten(this.doc, true), flatten(structuredClone(doc))).length;
+      return { to, list: changed ? E.describe(this.doc, doc, true).list : [], kept: kept.filter(k => { const id = k[0] === 'l' ? k.split(':')[1] : k.slice(2, k.lastIndexOf('.')); return k[0] === 't' || k[0] === 'l' ? ids.has(id) : k[0] === 'p' ? doc.projects.some(p => p.id === id) : true; }), lost: E.all(this.doc).tasks.filter(t => !ids.has(t.id) && !own.has(t.id)).length };
+    }
+    remove(e, journal, text) {
+      const x = this.removal(e, journal); if (!x) return false; const ok = !!x.to && this.commit(d => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, x.to); });
+      if (ok) { const l = this.log[this.log.length - 1], auto = k => k.endsWith('.start') && !e.ch.some(c => c[0] === k && !c[3]); for (const c of [...(l.ch || []), ...this.undoStack[this.undoStack.length - 1].ch]) if (c[1] != null && c[2] != null && auto(c[0])) c[3] = 1; l.text = text; l.rm = e.id; this.undoStack[this.undoStack.length - 1].rm = l.id; } else this.note({ text, rm: e.id, ...(e.p ? { p: e.p } : {}), ...(e.t ? { t: e.t } : {}) }); return ok ? true : 'line';
+    }
     mergeLog(list) { const have = new Set(this.log.map(e => e.id)); const add = cleanLog(list).filter(e => !have.has(e.id)); if (add.length) this.log = this.log.concat(add).sort((a, b) => a.at - b.at).slice(-300); }
     /* copie indépendante, pour simuler */
     fork() { const r = new Replica('simulation'); r.map = new Map(this.map); r.clock = this.clock; r.user = this.user; r.refresh(); return r; }
@@ -109,14 +132,14 @@
     changesTo(a, b) { return diff(flatten(a, true), flatten(structuredClone(b))); }
     apply(ch, text) {
       const cur = k => { const e = this.map.get(k); return e ? e[1] : null; }, list = ch.map(c => [c[0], cur(c[0]), c[2]]).filter(c => !same(c[1], c[2])); if (!list.length) return false;
-      const was = this.doc; this.write(list.map(c => [c[0], c[2]])); this.undoStack.push({ ch: list, at: 0 }); this.redoStack = []; const d = E.describe(was, this.doc); this.note({ ...d, text: text + ' : ' + d.text }); return true;
+      const was = this.doc; this.write(list.map(c => [c[0], c[2]])); this.undoStack.push({ ch: list, at: 0 }); this.redoStack = []; const d = E.describe(was, this.doc); this.note({ ...d, text: text + ' : ' + d.text, ch: list }); return true;
     }
     /* Annuler ne touche pas à ce qu'un collègue a modifié depuis. */
     _swap(from, to, a, b) {
       const s = from.pop(); if (!s) return false;
       const cur = k => { const e = this.map.get(k); return e ? e[1] : null; };
-      const ch = s.ch.filter(c => same(cur(c[0]), c[b])); if (ch.length) { const was = this.doc; this.write(ch.map(c => [c[0], c[a]])); const d = E.describe(was, this.doc); this.note({ ...d, text: (a === 1 ? 'Annulation : ' : 'Rétablissement : ') + d.text }); }
-      to.push({ ch, at: 0 }); return ch.length ? true : 'other';
+      const ch = s.ch.filter(c => same(cur(c[0]), c[b])); if (ch.length) { const was = this.doc; this.write(ch.map(c => [c[0], c[a]])); const d = E.describe(was, this.doc); this.note({ ...d, text: (a === 1 ? 'Annulation : ' : 'Rétablissement : ') + d.text, ch: ch.map(c => a === 1 ? [c[0], c[2], c[1], ...c.slice(3)] : [...c]), ...(s.rm ? { rm: s.rm } : {}) }); if (s.rm) s.rm = this.log[this.log.length - 1].id; }
+      to.push({ ch, at: 0, ...(s.rm ? { rm: s.rm } : {}) }); return ch.length ? true : 'other';
     }
     undo() { return this._swap(this.undoStack, this.redoStack, 1, 2); }
     redo() { return this._swap(this.redoStack, this.undoStack, 2, 1); }
@@ -127,7 +150,10 @@
 
   /* ----- dossier partagé ----- */
   /* lignes de journal lues sur le partage : uniquement du texte et des nombres */
-  const tx = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', cleanLog = l => (Array.isArray(l) ? l : []).filter(e => e && typeof e === 'object' && typeof e.id === 'string' && Number.isFinite(e.at)).map(e => ({ ...e, user: tx(e.user, 200), text: tx(e.text, 4000) }));
+  const tx = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', cleanLog = l => (Array.isArray(l) ? l : []).filter(e => e && typeof e === 'object' && typeof e.id === 'string' && Number.isFinite(e.at)).map(e => ({ ...e, user: tx(e.user, 200), text: tx(e.text, 4000), ch: cleanCh(e.ch), rm: tx(e.rm, 80) || undefined }));
+  const cleanCh = l => { if (!Array.isArray(l)) return undefined; const r = l.filter(c => Array.isArray(c) && typeof c[0] === 'string' && c.length >= 3).map(c => [c[0], c[1] ?? null, c[2] ?? null, ...(c[3] ? [1] : [])]); return r.length ? r : undefined; };
+  /* Lignes du journal encore en vigueur : une action retirée disparaît, et revient si son retrait est lui-même retiré */
+  const activeLog = l => { const off = new Set(); for (const e of [...l].sort((a, b) => b.at - a.at)) if (e.rm && !off.has(e.id)) off.add(e.rm); return l.filter(e => !off.has(e.id)); };
   const SUB = 'PlanWil-donnees', BAK = 'sauvegardes', AUTO = /^auto-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)(\d\d)\.json$/, autoAt = n => { const [, y, m, d, h, i, s] = AUTO.exec(n).map(Number); return new Date(y, m - 1, d, h, i, s).getTime(); };
   async function readJSON(fh) { const f = await fh.getFile(); return { json: JSON.parse(await f.text()), sig: f.lastModified + ':' + f.size, at: f.lastModified }; }
   async function writeText(dir, name, text) {
@@ -310,6 +336,30 @@
     async get(k) { try { const d = await this.db(); return await new Promise((ok, ko) => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); }); } catch (e) { return undefined; } },
     async set(k, v) { if (this.closed) return false; try { const d = await this.db(); await new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => ko(t.error); }); return true; } catch (e) { console.warn('idb', e); return false; } }
   };
-  const api = { flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl };
+  /* Dossiers de travail partagés : une liste posée à côté de PlanWil.html, dans un fichier de style.
+     Une page ouverte depuis un dossier ne peut pas lire un fichier voisin, sauf une feuille de style : la liste y est une simple variable, jamais exécutée. */
+  const PUB = 'PlanWil-partages.css', VAR = '--planwil-partages';
+  const clean = (x, n) => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, n) : '';
+  /* Chemin Windows, tel que copié dans l'Explorateur (guillemets compris) ; null s'il n'est pas complet */
+  const winPath = s => { const p = clean(s, 1000).replace(/^["'\u201c\u00ab\s]+|["'\u201d\u00bb\s]+$/g, '').replace(/\//g, '\\').replace(/(.)\\{2,}/g, '$1\\').replace(/\\+$/, ''); return /^[a-z]:(\\[^<>:"|?*]+)?$/i.test(p) || /^\\\\[^\\<>:"|?*]+\\[^<>:"|?*]+$/.test(p) ? p : null; };
+  const under = (p, dir) => { const a = p.toLowerCase(), b = dir.toLowerCase(); return a === b ? [] : a.startsWith(b + '\\') ? p.slice(dir.length + 1).split('\\') : null; };      // sous-dossiers de dir jusqu'à p
+  /* Le même dossier, vu d'un autre poste : base et here désignent tous deux le dossier de PlanWil.html (lettre de lecteur différente, ou chemin réseau) */
+  function seenFrom(path, base, here) {
+    if (!base || !here) return path; const a = base.split('\\'), b = here.split('\\'); while (a.length > 1 && b.length > (here.startsWith('\\\\') ? 4 : 1) && a[a.length - 1].toLowerCase() === b[b.length - 1].toLowerCase()) { a.pop(); b.pop(); }
+    const r = under(path, a.join('\\')); return r ? [...b, ...r].join('\\') : path;
+  }
+  const pubClean = l => (Array.isArray(l) ? l : []).slice(0, 200).map(e => { const path = e && typeof e === 'object' && winPath(e.path), id = path && clean(e.id, 60); return id ? { id, name: clean(e.name, 120) || path.split('\\').pop(), path, base: winPath(e.base) || '', by: clean(e.by, 120), at: Number.isFinite(e.at) ? e.at : 0 } : null; }).filter((e, i, a) => e && a.findIndex(x => x && x.id === e.id) === i);
+  const pubText = l => `/* Dossiers de travail partagés. Fichier géré par PlanWil : ne pas modifier à la main. */\n:root{${VAR}:"${encodeURIComponent(JSON.stringify(l))}"}\n`;
+  const pubParse = s => { try { const m = /%[\w%!'()*.~-]+/.exec(String(s)); return m ? pubClean(JSON.parse(decodeURIComponent(m[0]))) : []; } catch (e) { return []; } };
+  function pubLoad() {
+    return new Promise(ok => { const l = document.createElement('link'); let done = false; const end = v => { if (done) return; done = true; l.remove(); ok(v); }; l.rel = 'stylesheet'; l.href = PUB + '?' + Date.now(); l.onerror = () => end([]); l.onload = () => end(pubParse(getComputedStyle(document.documentElement).getPropertyValue(VAR))); setTimeout(() => end([]), 5000); document.head.append(l); });
+  }
+  /* Modifie la liste dans le dossier de PlanWil.html, à partir de son état actuel */
+  async function pubEdit(dir, fn) {
+    let now = []; try { now = pubParse((await (await (await dir.getFileHandle(PUB)).getFile()).text()).split('{')[1]); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    const l = pubClean(fn(now)); await writeText(dir, PUB, pubText(l)); return l;
+  }
+  const hasPlan = async dir => !!await subOf(dir);
+  const api = { PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Store = api;
 })(this);

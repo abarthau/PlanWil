@@ -18,6 +18,7 @@ PlanWil tient dans un seul fichier, `PlanWil.html`, à ouvrir dans Microsoft Edg
 - **Planifier** : projets et sous-projets, activités sur cinq niveaux au plus, jalons, liens, avancement, notes, modèles de projet, d'activité et de macro-activité.
 - **Partager un moyen** : conflits détectés, recherche de créneaux libres, réservations à confirmer, indisponibilités, résolution automatique.
 - **Suivre** : page **À faire** avec les retards et les deux prochaines semaines, recherche dans tous les projets.
+- **Rendre compte** : passer en revue les jalons et les activités de premier niveau, les commenter avec un texte mis en forme et un correcteur orthographique local, puis sortir un reporting en PDF, Excel, PowerPoint ou à coller dans un message.
 - **Décider** : simulation sans toucher au planning commun, chemin critique, marge de chaque activité, taux d'occupation.
 - **Voir tous les moyens** : l'occupation de chaque machine sur un seul écran.
 - **Mettre en commun entre moyens** : périodes d'arrêt, logo, semaine de travail, modèles et activités enregistrées, copiés d'un planning à l'autre.
@@ -40,6 +41,10 @@ Le mode d'emploi complet est dans le [wiki](https://github.com/abarthau/PlanWil/
 
 ![La page À faire](docs/a-faire.gif)
 
+**Revue** : dates et commentaires, puis le reporting :
+
+![Passer en revue, puis sortir le reporting](docs/revue.gif)
+
 **Exporter** vers PowerPoint, une diapositive par projet :
 
 ![Exporter vers PowerPoint](docs/export-powerpoint.gif)
@@ -51,6 +56,8 @@ Le mode d'emploi complet est dans le [wiki](https://github.com/abarthau/PlanWil/
 3. Chacun l'ouvre avec Edge ou Chrome, saisit son nom, clique sur **Choisir le dossier partagé** et accepte l'autorisation demandée par le navigateur.
 
 Tous ceux qui choisissent le même dossier travaillent sur le même planning.
+
+Pour que vos collègues n'aient pas à le chercher : **Menu**, **Partager ce dossier…**. Il apparaît sur la page d'accueil de ceux qui ouvrent le même `PlanWil.html`. Voir [Dossiers partagés](https://github.com/abarthau/PlanWil/wiki/Dossiers-partages).
 
 Aux ouvertures suivantes, PlanWil propose votre nom et les plannings récents : un clic suffit. Cette liste est propre à chaque navigateur. Le navigateur ne communique que le nom du dossier, pas son chemin complet ; la liste affiche donc aussi le nom du moyen et les projets.
 
@@ -71,6 +78,7 @@ La liste de gauche donne les vues et les projets. Le reste est rangé dans le **
 - **Tous les projets** : l'ensemble sur une même échelle de temps.
 - **Jalons**, bouton en haut puis **Gérer les jalons…** : tableau des jalons d'entrée (livraisons de matériel…) et de sortie (expéditions, revues…), où l'on ajoute, modifie et supprime, avec probabilité, note, symbole, état et export Excel.
 - **À faire** : ce qui est en retard, commence, se termine ou se poursuit, semaine par semaine.
+- **Revue** : les jalons puis les activités de premier niveau, un par un, pour mettre à jour dates et commentaires et sortir un reporting.
 - **Le moyen** : occupation par projet et par macro-activité (un clic montre le détail), taux d'occupation, conflits, ordre de passage et indisponibilités.
 
 ![Tous les projets et leurs liens](docs/projets.png)
@@ -134,7 +142,7 @@ La copie n'est pas permanente : après un changement, appliquez-le de nouveau. L
 
 - **Chemin critique** : menu **Options** d'un projet, ou **Réglages**, **Planning** pour tous les projets. Un trait de couleur marque les activités dont le moindre retard décale la fin du projet.
 - **Taux d'occupation** : dernière ligne de la vue du moyen, avec un détail par mois.
-- **Journal**, dans le **Menu** : qui a changé quoi, et quand.
+- **Journal**, dans le **Menu** : qui a changé quoi, et quand. **Supprimer…**, au bout d'une ligne, retire l'action et ses conséquences dans le planning.
 
 ### Modèles de projet
 
@@ -190,7 +198,8 @@ Pour réunir les plannings de plusieurs moyens dans un même fichier Excel, PDF,
 | --- | --- |
 | Projets, activités, dates, liens, notes | Fichiers texte (JSON) dans votre dossier partagé |
 | Photos et logo | Dans ces mêmes fichiers, réduits, sans le lieu de prise de vue |
-| Noms des utilisateurs et journal des modifications | Dans ces mêmes fichiers |
+| Noms des utilisateurs et journal des modifications, avec les valeurs d'avant et d'après | Dans ces mêmes fichiers |
+| Liste des dossiers de travail partagés : nom, emplacement, qui l'a partagé | À côté de `PlanWil.html` |
 | Sauvegardes et modèles PowerPoint | Dans ce même dossier |
 | Votre nom, vos préférences, vos plannings récents, une copie de vos propres modifications | Dans votre navigateur, sur votre PC |
 
@@ -247,6 +256,7 @@ npm run test:e2e
 | `src/engine.js` | Calendrier, liens, conflits, résolution, chemin critique, modèles |
 | `src/store.js` | Fusion des modifications, simulation et dossier partagé |
 | `src/pptx.js`, `src/xlsx.js` | Exports PowerPoint et Excel |
+| `src/texte.js`, `src/ortho.js`, `src/dico-fr.js` | Texte mis en forme, correcteur et dictionnaire français |
 | `src/app.js`, `src/style.css` | Interface |
 | `src/vendor-htm-preact.js` | Bibliothèques HTM et Preact |
 
@@ -258,4 +268,4 @@ Pour publier une version, changez le numéro dans `package.json`, reconstruisez,
 
 PlanWil est distribué sous licence MIT : voir [LICENSE](LICENSE).
 
-Il embarque [Preact](https://github.com/preactjs/preact) (MIT) et [HTM](https://github.com/developit/htm) (Apache 2.0), dont les textes sont dans `licences/`.
+Il embarque [Preact](https://github.com/preactjs/preact) (MIT) et [HTM](https://github.com/developit/htm) (Apache 2.0), ainsi que le dictionnaire orthographique français « Classique » d'Olivier R. et de ses contributeurs ([grammalecte.net](https://grammalecte.net/), MPL 2.0). Les textes des licences sont dans `licences/`.
