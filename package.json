@@ -1,12 +1,12 @@
 {
   "name": "planwil",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "license": "MIT",
   "description": "Planning Gantt de plusieurs projets qui partagent un même moyen",
   "scripts": {
     "build": "node build.js",
-    "test": "node --test test/engine.test.js test/store.test.js test/texte.test.js",
+    "test": "node --test test/engine.test.js test/store.test.js test/texte.test.js test/partage.test.js",
     "test:e2e": "node test/e2e.js && node test/recents.js && node test/partages.js && node test/base.js && node test/photos.js && node test/fin.js && node test/macros.js && node test/multi.js && node test/maj.js && node test/plusieurs.js && node test/reglages.js && node test/simulation.js && node test/entreprojets.js && node test/tailles.js && node test/logo.js && node test/vuemoyen.js && node test/modeles.js && node test/critique.js && node test/presence.js && node test/exports.js && node test/securite.js && node test/niveaux.js && node test/exportmemoire.js && node test/powerpoint.js && node test/aide.js && node test/plusieursmoyens.js && node test/excel.js && node test/commun.js && node test/hierarchie.js && node test/jalons.js && node test/journal.js && node test/revue.js && node test/texte.js && node test/saisie.js && node test/miseajour.js && node test/sauvegardes.js && node test/exportjour.js && node test/modeles.js && node test/nouveautes.js"
   },
   "engines": { "node": ">=20" },

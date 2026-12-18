@@ -155,11 +155,18 @@
   /* Lignes du journal encore en vigueur : une action retirée disparaît, et revient si son retrait est lui-même retiré */
   const activeLog = l => { const off = new Set(); for (const e of [...l].sort((a, b) => b.at - a.at)) if (e.rm && !off.has(e.id)) off.add(e.rm); return l.filter(e => !off.has(e.id)); };
   const SUB = 'PlanWil-donnees', BAK = 'sauvegardes', AUTO = /^auto-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)(\d\d)\.json$/, autoAt = n => { const [, y, m, d, h, i, s] = AUTO.exec(n).map(Number); return new Date(y, m - 1, d, h, i, s).getTime(); };
-  async function readJSON(fh) { const f = await fh.getFile(); return { json: JSON.parse(await f.text()), sig: f.lastModified + ':' + f.size, at: f.lastModified }; }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  /* À plusieurs, un fichier peut changer entre le moment où on l'ouvre et celui où on le lit. Le navigateur refuse alors la lecture
+     (InvalidStateError, NotReadableError…) : c'est passager, il suffit de rouvrir le fichier. */
+  const passing = e => !!e && /^(InvalidStateError|NotReadableError|AbortError|UnknownError|OperationError|SyntaxError)$/.test(e.name);
+  async function readFile(fh, parse = x => x, tries = 5) {
+    for (let i = 1; ; i++) { try { const f = await fh.getFile(); return { json: parse(await f.text()), sig: f.lastModified + ':' + f.size, at: f.lastModified }; } catch (e) { if (i >= tries || !(passing(e) || (e.name === 'NotFoundError' && i < 3))) throw e; await wait(60 * i + Math.random() * 60); } }
+  }
+  const readJSON = (fh, tries) => readFile(fh, JSON.parse, tries);
   async function writeText(dir, name, text) {
-    let err; for (let i = 0; i < 5; i++) {
+    let err; for (let i = 0; i < 6; i++) {
       let w; try { const fh = await dir.getFileHandle(name, { create: true }); w = await fh.createWritable(); await w.write(text); await w.close(); return; }
-      catch (e) { err = e; try { if (w) await w.abort(); } catch (_) {} if (e && e.name === 'NotAllowedError') break; await new Promise(r => setTimeout(r, 150 * (i + 1) + Math.random() * 200)); }
+      catch (e) { err = e; try { if (w) await w.abort(); } catch (_) {} if (e && e.name === 'NotAllowedError') break; if (i < 5) await wait(150 * (i + 1) + Math.random() * 200); }
     } throw err;
   }
   /* Lit un planning sans l'ouvrir : rien n'est créé ni écrit dans le dossier. mine : modifications de ce poste pas encore envoyées */
@@ -169,8 +176,8 @@
     const r = new Replica(client || 'lecture'); if (mine) r.merge(mine.data && mine.log ? mine.data : mine, r.client);
     for await (const [k, h] of sub.entries()) {
       if (h.kind !== 'file' || !/^poste-[\w]+\.json$/.test(k)) continue; let j = null;
-      for (let i = 0; i < 4 && !j; i++) { if (i) await new Promise(q => setTimeout(q, 250)); try { j = JSON.parse(await (await h.getFile()).text()); } catch (e) { if (!(e instanceof SyntaxError)) throw e; } }      // en cours d'écriture : on relit
-      if (!j) throw new Error('Un fichier de ce planning est illisible.'); if (j.format !== 'planwil-poste' || typeof j.client !== 'string') continue;
+      try { j = (await readJSON(h, 7)).json; } catch (e) { if (!passing(e)) throw e; }
+      if (!j) throw new Error('Un fichier de ce planning est illisible pour le moment. Réessayez dans quelques secondes.'); if (j.format !== 'planwil-poste' || typeof j.client !== 'string') continue;
       if (j.version > 1) throw new Error('Ce planning vient d’une version plus récente de PlanWil.'); r.merge(j.data || {}, j.client); n++;
     }
     if (!n && !mine) throw new Error('Pas de planning PlanWil dans ce dossier.'); return r;
@@ -212,45 +219,52 @@
   }
   class Share {
     constructor({ dir, replica, user, cache, onChange, onStatus, onPresence, agenda }) {
-      Object.assign(this, { dir, r: replica, user, cache, onChange, onStatus, onPresence, agenda }); this.here = null; this.beatAt = 0; this.peers = new Map(); this.logs = new Map(); replica.user = user; this.sigs = new Map(); this.users = new Map(); this.dirty = false; this.rev = 0; this.n = 0; this.file = 'poste-' + replica.client + '.json';
+      Object.assign(this, { dir, r: replica, user, cache, onChange, onStatus, onPresence, agenda }); this.here = null; this.beatAt = 0; this.peers = new Map(); this.logs = new Map(); replica.user = user; this.sigs = new Map(); this.users = new Map(); this.dirty = false; this.rev = 0; this.n = 0; this.file = 'poste-' + replica.client + '.json'; this.late = new Map(); this.fails = 0;
     }
     async open() {
       // le sous-dossier peut exister avec une autre casse (« Planwil-donnees » dans les premières versions)
       const own = n => n.toLowerCase() === SUB.toLowerCase(); this.sub = own(this.dir.name) ? this.dir : null;
       if (!this.sub) { const found = []; for await (const [n, h] of this.dir.entries()) if (h.kind === 'directory' && own(n)) found.push(h); this.sub = found.find(h => h.name !== SUB) || found[0] || await this.dir.getDirectoryHandle(SUB, { create: true }); }
       const c = await this.cache.load(); if (c) { this.r.merge(c.data && c.log ? c.data : c, this.r.client); this.r.mergeLog(c.log); this.dirty = true; }
-      await this.sync(); if (this.error) throw this.error;
+      await this.sync(); for (let i = 1; i < 5 && passing(this.error); i++) { await wait(300 * i); await this.sync(); } if (this.error) throw this.error;
       this.timer = setInterval(() => this.sync(), 4000); this.daily = setInterval(() => this.backup(), 3600000); this.backup(); this.autoFrom = Date.now(); this.autoT = setInterval(() => this.autosave(), 20000);
     }
     close() { clearInterval(this.timer); clearInterval(this.daily); clearInterval(this.autoT); clearTimeout(this.soon); this.closed = true; return this.leave(); }
     touched() { this.dirty = true; this.rev++; this.cache.save({ data: this.r.ownData(), log: this.r.log }); clearTimeout(this.soon); this.soon = setTimeout(() => this.sync(), 250); this.onStatus('saving'); }
     sync() {                                      // une seule synchronisation à la fois
       if (this.busy) { this.again = true; return this.busy; }
-      this.busy = this._sync().then(() => { this.error = null; }, e => { this.error = e; }).then(() => {
-        this.busy = null; if (this.closed) return; this.onStatus(this.error ? 'error' : this.dirty ? 'saving' : 'saved', this.error);
+      this.busy = this._sync().then(() => { this.error = null; this.fails = 0; }, e => { this.error = e; this.fails++; }).then(() => {
+        this.busy = null; if (this.closed) return; const soft = passing(this.error) && this.fails < 4;      // gêne passagère : on réessaie sans alarmer, les modifications sont gardées sur le poste
+        if (soft && this.timer) { clearTimeout(this.soon); this.soon = setTimeout(() => this.sync(), 700 * this.fails); } this.onStatus(this.error && !soft ? 'error' : this.dirty || this.error ? 'saving' : 'saved', this.error && !soft ? this.error : null);
         if (this.again) { this.again = false; if (!this.error) return this.sync(); }
       }); return this.busy;
     }
+    /* Tout envoyer avant de quitter : insiste si le dossier est seulement occupé */
+    async flush() { for (let i = 0; i < 5 && this.dirty && (!i || !this.error || passing(this.error)); i++) { if (i) await wait(200 * i); await this.sync(); } }
+    /* Collègue dont le fichier reste illisible depuis plus d'une minute */
+    get stuckUser() { const u = this.stuck && this.users.get(this.stuck.slice(6, -5)); return this.stuck ? u ? u.user : 'un collègue' : ''; }
     async _sync() {
-      const full = this.n++ % 8 === 0, jobs = [], pres = []; let changed = 0, who = null;
+      const full = this.n++ % 8 === 0, jobs = [], pres = []; let changed = 0, who = null, stuck = null;
       for await (const [name, h] of this.sub.entries()) {
         if (h.kind === 'file' && /^present-[\w]+\.json$/.test(name)) pres.push([name, h]);
         if (h.kind !== 'file' || !/^poste-[\w]+\.json$/.test(name)) continue;
         jobs.push((async () => {
-          const f = await h.getFile(), sig = f.lastModified + ':' + f.size; if (!full && this.sigs.get(name) === sig) return;
-          let j; try { j = JSON.parse(await f.text()); } catch (e) { if (f.size === 0) return; this.bad = name; return; }   // fichier en cours d'écriture : on relira
+          // un fichier illisible à cet instant est relu au passage suivant ; il n'est signalé que s'il le reste plus d'une minute
+          let x; try { const f = await h.getFile(); if (!full && this.sigs.get(name) === f.lastModified + ':' + f.size) return this.late.delete(name); if (!f.size) return; x = await readJSON(h, 3); this.late.delete(name); }
+          catch (e) { if (e.name === 'NotFoundError') return; if (!passing(e)) throw e; this.sigs.delete(name); if (!this.late.has(name)) this.late.set(name, Date.now()); if (Date.now() - this.late.get(name) > 60000) stuck = name; return; }
+          const j = x.json, sig = x.sig;
           if (!j || j.format !== 'planwil-poste' || typeof j.client !== 'string') return;
           if (j.version > 1) throw new Error('Un collègue utilise une version plus récente de PlanWil. Ouvrez la même version.');
           if (j.client === this.r.client) this.r.mergeLog(j.log); else this.logs.set(j.client, cleanLog(j.log)); const n = this.r.merge(j.data || {}, j.client); this.sigs.set(name, sig); const us = tx(j.user, 200) || 'Anonyme'; this.users.set(j.client, { user: us, at: Number.isFinite(j.at) ? j.at : 0 });
           if (n && j.client !== this.r.client) { changed += n; who = us; }
         })());
       }
-      await Promise.all(jobs); this.presence(pres);                     // sans attendre : la présence ne doit jamais gêner l'enregistrement
+      await Promise.all(jobs); this.stuck = stuck; this.presence(pres);                     // sans attendre : la présence ne doit jamais gêner l'enregistrement
       if (changed) { this.onChange(who); this.agendaAt = Date.now() + 3000 + Math.random() * 9000; }      // laisse à l'auteur le temps d'écrire l'agenda
       if (this.dirty) {
         const go = async () => {
           const rev = this.rev;                   // deux onglets du même poste partagent ce fichier : on relit avant d'écrire
-          try { const { json } = await readJSON(await this.sub.getFileHandle(this.file)); if (json.client === this.r.client) this.r.mergeLog(json.log); if (json.client === this.r.client && this.r.merge(json.data, json.client)) this.onChange(null); } catch (e) { if (e.name !== 'NotFoundError' && !(e instanceof SyntaxError)) throw e; }
+          try { const { json } = await readJSON(await this.sub.getFileHandle(this.file)); if (json.client === this.r.client) this.r.mergeLog(json.log); if (json.client === this.r.client && this.r.merge(json.data, json.client)) this.onChange(null); } catch (e) { if (e.name !== 'NotFoundError' && e.name !== 'SyntaxError') throw e; }
           const at = Date.now();
           await writeText(this.sub, this.file, JSON.stringify({ format: 'planwil-poste', version: 1, client: this.r.client, user: this.user, at, data: this.r.ownData(), log: this.r.log }));
           this.users.set(this.r.client, { user: this.user, at }); if (rev === this.rev) this.dirty = false; else this.again = true;
@@ -356,10 +370,10 @@
   }
   /* Modifie la liste dans le dossier de PlanWil.html, à partir de son état actuel */
   async function pubEdit(dir, fn) {
-    let now = []; try { now = pubParse((await (await (await dir.getFileHandle(PUB)).getFile()).text()).split('{')[1]); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    let now = []; try { now = pubParse((await readFile(await dir.getFileHandle(PUB))).json.split('{')[1]); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     const l = pubClean(fn(now)); await writeText(dir, PUB, pubText(l)); return l;
   }
   const hasPlan = async dir => !!await subOf(dir);
-  const api = { PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
+  const api = { passing, PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Store = api;
 })(this);

@@ -391,7 +391,7 @@ function BackupDialog({ close }) {
 
 /* ---------- dossier partagé ---------- */
 const canShare = typeof window.showDirectoryPicker === 'function';
-const why = e => e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? 'PlanWil n’a pas le droit d’écrire dans ce dossier. Vérifiez vos droits sur le partage, puis autorisez la modification.' : e.name === 'NotFoundError' ? 'Dossier introuvable : le partage réseau est-il accessible ?' : e.message;
+const why = e => e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? 'PlanWil n’a pas le droit d’écrire dans ce dossier. Vérifiez vos droits sur le partage, puis autorisez la modification.' : e.name === 'NotFoundError' ? 'Dossier introuvable : le partage réseau est-il accessible ?' : S.passing(e) ? 'Le dossier partagé est occupé ou répond mal pour le moment.' : e.message;
 /* Plannings déjà ouverts sur ce poste. Le navigateur ne donne pas le chemin complet d'un dossier :
    on retient donc aussi le nom du moyen et les projets, pour distinguer deux dossiers de même nom. */
 const recents = () => (ui.spaces || []).filter(s => !s.hidden).slice(0, 8);
@@ -422,7 +422,7 @@ async function connect(handle, pub) {
     const sh = new S.Share({ dir: handle, replica: r, user: me || 'Anonyme', cache: { load: () => S.idb.get('own:' + sp.id), save: d => S.idb.set('own:' + sp.id, d) },
       agenda: d => ({ name: d.resource.name, events: E.agenda(E.calendar(d.settings), d) }),
       onChange: who => { if ((ui.sim ? ui.sim.real : rep) !== r) return; cleanSel(); if (who) toast(`${who} a modifié le planning.`); paint(); }, onStatus: (s, e) => { if (share !== sh) return; ui.status = s; ui.err = e ? why(e) : null; if (s === 'saved') remember(sp, r); paint(); }, onPresence: () => { if (share === sh) { tellHere(sh); paint(); } } });
-    await sh.open(); if (share) { if (share.dirty) await share.sync(); await share.close(); sh.beatAt = 0; }
+    await sh.open(); if (share) { await share.flush(); await share.close(); sh.beatAt = 0; }
     sp.hidden = false; sp.at = Date.now(); if (pub) { sp.pub = pub.id; sp.pubPath = pub.path; } ui.spaces = [sp, ...spaces.filter(s => s !== sp)].slice(0, 40); ui.space = sp; sp.title = null; remember(sp, r); saveUser();
     share = sh; rep = r; ui.status = 'saved'; ui.folder = handle.name; ui.screen = 'app'; ui.sel = null; openView(r.doc); ui.r0 = null; ui.scrollTo = true;
     if (fromDemo && !r.doc.projects.length) { act(d => { d.resource = fromDemo.resource; d.settings = fromDemo.settings; d.projects = fromDemo.projects; d.library = fromDemo.library; d.templates = fromDemo.templates; }); ui.view = 'moyen'; }
@@ -442,7 +442,7 @@ function tellHere(sh) {
 async function goHome() {
   if (ui.busy || inSim()) return; if (document.activeElement) document.activeElement.blur(); await new Promise(r => setTimeout(r, 0));
   if (!share && rep.undoStack.length && !confirm('Ce planning n’est enregistré dans aucun dossier. Revenir à l’accueil et perdre vos changements ?')) return;
-  if (share) { const s = share; if (s.dirty) { ui.busy = true; paint(); await s.sync(); if (s.dirty && !s.error) await s.sync(); ui.busy = false; } const left = s.dirty; s.close(); if (share === s) share = null; if (left) toast('Le dossier ne répond pas : vos derniers changements sont gardés sur ce poste et partiront à la prochaine ouverture.'); }
+  if (share) { const s = share; if (s.dirty) { ui.busy = true; paint(); await s.flush(); ui.busy = false; } const left = s.dirty; s.close(); if (share === s) share = null; if (left) toast('Le dossier ne répond pas : vos derniers changements sont gardés sur ce poste et partiront à la prochaine ouverture.'); }
   rep = new S.Replica('demo'); Object.assign(ui, { screen: 'welcome', view: 'moyen', sel: null, menu: null, dlg: null, tip: null, preview: null, addTo: null, space: null, status: 'demo', err: null, r0: null }); ui.multi.clear(); ui.pick.clear(); ui.spaces = await S.idb.get('spaces') || ui.spaces || []; paint(); pubRefresh();
 }
 function demo(withSample) { rep = new S.Replica('demo'); rep.user = me || 'Vous'; share = null; ui.status = 'demo'; ui.screen = 'app'; if (withSample) { const s = E.sample(); rep.commit(d => { d.resource = s.resource; d.projects = s.projects; }); rep.undoStack = []; } ui.view = 'moyen'; ui.r0 = null; ui.scrollTo = true; paint(); }
@@ -1264,7 +1264,7 @@ const Help = () => html`<${Sec} t="Bien démarrer"><ol class="steps"><li><b>Cré
 /* Efface ce que ce navigateur garde : nom, préférences, plannings récents, copie de travail. Le dossier partagé n'est pas touché. */
 function Wipe() {
   const [ask, setAsk] = useState(false), [err, setErr] = useState('');
-  const go = async () => { if (share) { if (share.dirty) await share.sync(); if (share.dirty) return setErr('Le dossier ne répond pas, et des modifications n’y sont pas encore enregistrées. Réessayez quand il sera accessible.'); await share.close(); share.dirty = false; } ui.sim = null; if (!await S.idb.wipe()) return setErr('L’effacement a échoué. Fermez les autres onglets de PlanWil, puis réessayez.'); location.reload(); };
+  const go = async () => { if (share) { await share.flush(); if (share.dirty) return setErr('Le dossier ne répond pas, et des modifications n’y sont pas encore enregistrées. Réessayez quand il sera accessible.'); await share.close(); share.dirty = false; } ui.sim = null; if (!await S.idb.wipe()) return setErr('L’effacement a échoué. Fermez les autres onglets de PlanWil, puis réessayez.'); location.reload(); };
   return !ask ? html`<button type="button" class="btn small" onClick=${() => setAsk(true)}>Effacer mes données de ce navigateur…</button>` : html`<div class="note"><p style="margin:0 0 6px">Ce navigateur oubliera votre nom, vos préférences, vos exports favoris et la liste de vos plannings. Les plannings restent dans leur dossier. Des modifications faites hors connexion sur un autre planning, et jamais envoyées, seraient perdues.</p>${err && html`<p class="err">${err}</p>`}<button type="button" class="btn small danger" onClick=${go}>Effacer</button> <button type="button" class="btn small" onClick=${() => setAsk(false)}>Annuler</button></div>`;
 }
 const About = () => html`<section class="pcard about"><${Logo} h=${46} dark=${K.dark}/><p>Planning de type Gantt pour plusieurs projets qui partagent un même moyen.</p><${Update}/></section>
@@ -1328,7 +1328,7 @@ async function applyTo(e, src, pick) {
     await sh.open(); let what = []; const f = d => { what = S.copyShared(src, d, pick); return what.length > 0; };
     if (r.preview(f)) {
       await sh.snapshot('reprise'); r.commit(f);
-      r.log[r.log.length - 1].text = `Repris de ${src.doc.resource.name} : ${what.join(', ')}`; sh.dirty = true; sh.rev++; await sh.cache.save({ data: r.ownData(), log: r.log }); await sh.sync(); if (sh.dirty && !sh.error) await sh.sync();
+      r.log[r.log.length - 1].text = `Repris de ${src.doc.resource.name} : ${what.join(', ')}`; sh.dirty = true; sh.rev++; await sh.cache.save({ data: r.ownData(), log: r.log }); await sh.flush();
       if (sh.dirty) throw new Error('Le dossier ne répond plus : le changement partira à la prochaine ouverture de ce planning.');
     }
     remember(sp, r); return what;
@@ -1757,7 +1757,7 @@ class App extends Component {
   render() {
     if (ui.screen === 'boot') return null; if (ui.screen === 'welcome') return html`<${Welcome}/>`;
     const d = D(), cal = E.calendar(d.settings), conf = E.conflicts(cal, d), le = share && share.lastEdit(), go = v => { ui.view = v; if (ui.sel && v !== 'moyen' && v !== 'all') { const f = find(d, ui.sel.id); if (!f || f.p.id !== v) ui.sel = null; } paint(); }, cp = p => conf.filter(c => c.a.p === p || (c.b && c.b.p === p)).length, empty = !d.projects.length;
-    const st = { demo: ['Non enregistré', canShare ? 'Cliquez pour choisir un dossier' : 'Mode essai'], saving: ['Enregistrement…', ui.folder], saved: ['Enregistré', ui.folder], error: ['Non synchronisé', (ui.err || '') + ' Vos modifications sont gardées sur ce poste.'] }[ui.status];
+    const st = { demo: ['Non enregistré', canShare ? 'Cliquez pour choisir un dossier' : 'Mode essai'], saving: ['Enregistrement…', ui.folder], saved: ['Enregistré', share && share.stuckUser ? `Les changements de ${share.stuckUser} n’arrivent plus : son fichier est illisible.` : ui.folder], error: ['Non synchronisé', (ui.err || '') + ' Vos modifications sont gardées sur ce poste.'] }[ui.status];
     return html`<div class="app"><nav class="side" style=${ui.prefs.size.gauche ? { width: ui.prefs.size.gauche + 'px' } : {}}><${Brand} d=${d}/>
       <button class=${'nav' + (ui.view === 'moyen' && !ui.page ? ' on' : '')} onClick=${() => go('moyen')}>${d.resource.photo ? html`<img class="pic" src=${d.resource.photo} alt="" width="24" height="24"/>` : html`<span class="chip rail"/>`}<span class="n">${d.resource.name}</span>${conf.length > 0 && html`<span class="badge" title=${pl(conf.length, 'conflit')}>${conf.length}</span>`}</button>
       <button class=${'nav' + (ui.view === 'all' && !ui.page ? ' on' : '')} onClick=${() => go('all')}><span class="chip all"/><span class="n">Tous les projets</span></button>

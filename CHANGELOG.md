@@ -1,5 +1,9 @@
 # Versions
 
+## 1.2.0
+
+- Corrigé : à plusieurs sur le même planning, le message « An operation that depends on state cached in an interface object… » pouvait s'afficher. Il apparaissait quand un fichier changeait pendant sa lecture. PlanWil relit maintenant le fichier sans rien interrompre.
+
 ## 1.1.0
 
 - Dossiers de travail partagés : proposez un planning à vos collègues, ils le trouvent sur la page d'accueil et l'ouvrent d'un clic après la première fois.
