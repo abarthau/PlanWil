@@ -51,7 +51,7 @@ Le mode d'emploi complet est dans le [wiki](https://github.com/abarthau/PlanWil/
 
 ## Installation
 
-1. Téléchargez [`PlanWil.html`](https://github.com/abarthau/PlanWil/blob/main/PlanWil.html) (bouton « Download raw file »).
+1. Téléchargez [`PlanWil.html`](https://github.com/abarthau/PlanWil/releases/latest/download/PlanWil.html), la dernière version publiée.
 2. Copiez-le dans un dossier du partage Windows où tous les utilisateurs peuvent écrire.
 3. Chacun l'ouvre avec Edge ou Chrome, saisit son nom, clique sur **Choisir le dossier partagé** et accepte l'autorisation demandée par le navigateur.
 
@@ -173,7 +173,7 @@ Les **Réglages** sont dans le **Menu**, à gauche.
 - **Planning** : nom du moyen partagé, logo et votre nom. Le logo remplace celui de PlanWil pour tous les utilisateurs du planning, y compris dans les exports PNG et PDF.
 
 - **Autres moyens** : copier les arrêts, le logo ou la semaine de travail d'un planning à l'autre.
-- **Exports** : contenu et mise en page. Ces choix restent sur votre poste.
+- **Exports** : emplacement des fichiers (dossier de travail par défaut, ou téléchargements), contenu et mise en page. Ces choix restent sur votre poste.
 - **Sauvegardes** : intervalle et nombre des copies automatiques, communs à tous.
 - **Aide** : premiers pas, légende, questions fréquentes et raccourcis, lisibles sans connexion.
 - **À propos** : version, mise à jour, licence et liens du projet.
@@ -226,6 +226,8 @@ Ne modifiez pas et ne supprimez pas les fichiers `poste-*.json` : ensemble, ils 
 - La page n'exécute que ses propres scripts, vérifiés par leur empreinte, et ne peut contacter que GitHub, pour chercher une mise à jour.
 - Les fichiers lus sont contrôlés : une donnée abîmée ou falsifiée est écartée.
 - Les droits d'accès sont ceux du partage Windows. Les fichiers ne sont pas chiffrés et les noms sont déclaratifs.
+
+GitHub teste chaque version avant sa publication, sécurité comprise : page [Tests avant publication](https://github.com/abarthau/PlanWil/wiki/Tests-avant-publication) du wiki.
 
 Protections, limites et bonnes pratiques : page [Sécurité](https://github.com/abarthau/PlanWil/wiki/Securite) du wiki. Pour signaler une faille : [SECURITY.md](SECURITY.md).
 

@@ -2,6 +2,14 @@
 
 ## 1.2.0
 
+- Reporting : la colonne **Commentaire** prend toute la place disponible, les autres se calent sur leur contenu. Le nom et les dates restent sur une seule ligne.
+- Reporting : bouton **Personnaliser** pour choisir les lignes, les colonnes, l'ordre, le titre, la taille du texte et le papier.
+- Les exports Excel, PowerPoint, agenda, image et CSV vont par défaut dans le dossier de travail. Un fichier du même nom n'est jamais remplacé. Pour revenir aux téléchargements : **Réglages**, **Exports**.
+- Revue : choisissez plusieurs projets, pour la revue comme pour le reporting.
+- Reporting de plusieurs projets : la synthèse de chaque projet (jalons, activités, commentaires) suit son planning, à l'écran, à l'impression et dans PowerPoint. Le planning et la synthèse d'un seul projet se copient à part.
+- Conflit entre une activité et une période d'indisponibilité : vous pouvez l'ignorer. Il est de nouveau signalé si la période change.
+- Nouvelle vue **Conflits** : seulement les activités en conflit, leurs macro-activités et les activités liées.
+- Tableau des jalons : repliez les jalons d'un projet, ou de tous, pour alléger la lecture. Le prochain jalon et les retards restent visibles.
 - Corrigé : à plusieurs sur le même planning, le message « An operation that depends on state cached in an interface object… » pouvait s'afficher. Il apparaissait quand un fichier changeait pendant sa lecture. PlanWil relit maintenant le fichier sans rien interrompre.
 
 ## 1.1.0

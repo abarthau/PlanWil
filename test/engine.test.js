@@ -118,3 +118,13 @@ test('probabilité d’un jalon : bornée, gardée par la fusion, dans le journa
   A.deepEqual([g(250), g(-3), g(60.4), g('60'), g(null)], [100, 0, 60, undefined, undefined]); const r = new S.Replica('p'); r.commit(q => { q.projects = d(60).projects; }); A.equal(r.doc.projects[0].tasks[0].prob, 60);
   r.commit(q => { q.projects[0].tasks[0].prob = 0; }); A.match(r.log.at(-1).text, /Probabilité de « x » : 60 % → 0 %/); const o = new S.Replica('o'); o.merge(JSON.parse(JSON.stringify(r.ownData())), 'p'); A.equal(o.doc.projects[0].tasks[0].prob, 0); r.commit(q => { delete q.projects[0].tasks[0].prob; }); A.ok(r.doc.projects[0].tasks[0].prob == null); r.undo(); A.equal(r.doc.projects[0].tasks[0].prob, 0);
 });
+test('conflit avec une indisponibilité : ignoré, puis signalé de nouveau si la période change', () => {
+  const D = E.emptyDoc(), T = (id, start, dur, o) => ({ id, name: id, start, dur, moyen: true, done: 0, notes: '', parent: '', preds: [], ...o }); D.resource.closures = [{ id: 'k', label: 'Révision', start: '2026-12-14', end: '2026-12-18' }, { id: 'm', label: '', start: '2027-01-04', end: '2027-01-08' }];
+  D.projects = [{ id: 'p', name: 'P', color: 0, parent: '', photo: '', tasks: [T('a', '2026-12-16', 2), T('c', '2026-12-17', 1)] }, { id: 'q', name: 'Q', color: 1, parent: '', photo: '', tasks: [T('b', '2026-12-17', 1)] }]; const cal = E.calendar(D.settings), n = (...x) => E.conflicts(cal, D, ...x).map(c => c.key).sort(), a = D.projects[0].tasks[0], k = D.resource.closures[0];
+  A.ok(n().includes('a|k')); E.setIgnore(D, a, k, true); A.ok(!n().includes('a|k')); A.ok(n().includes('a|b')); A.deepEqual(n(false, true), ['a|k']);
+  A.deepEqual(E.normalize(structuredClone(D)).projects[0].tasks[0].ign, a.ign); A.match(E.describe(E.normalize({ ...D, projects: D.projects.map(p => ({ ...p, tasks: p.tasks.map(({ ign, ...t }) => t) })) }), D).text, /Conflit de « a » avec une indisponibilité ignoré/);
+  const c = E.normalize({ ...structuredClone(D), projects: [structuredClone(D.projects[0])] }); c.projects[0].tasks.pop(); E.resolve(cal, c, { from: E.fromISO('2026-12-14') }); A.equal(c.projects[0].tasks[0].start, '2026-12-16');      // la résolution automatique la laisse en place
+  A.equal(E.nextFree(cal, c, c.projects[0], c.projects[0].tasks[0], E.fromISO('2026-12-16')), E.fromISO('2026-12-16'));
+  k.end = '2026-12-21'; A.ok(n().includes('a|k')); E.setIgnore(D, a, D.resource.closures[1], true); A.equal(a.ign.length, 1); E.setIgnore(D, a, D.resource.closures[1], false); A.equal(a.ign, undefined);
+  A.equal(E.normalize({ ...structuredClone(D), projects: [{ ...D.projects[0], tasks: [{ ...a, ign: [1, {}, 'x'.repeat(300)] }] }] }).projects[0].tasks[0].ign, undefined);
+});

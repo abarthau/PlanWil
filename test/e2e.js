@@ -41,7 +41,7 @@ const io=(op,p,x)=>{try{if(down)return{__e:'NotFoundError',__m:'réseau'};const 
  await marie.click('text=+ Nouveau projet');await marie.keyboard.type('Beta');await marie.keyboard.press('Enter');await marie.fill('#addtask','Essai B');await marie.press('#addtask','Enter');await wait(marie,()=>__planwil.rep.doc.projects[0].tasks[0].start>'2027');
  const st=(await doc(marie)).projects[0].tasks[1].start;await marie.locator('.row[data-row] .tog').first().click();await marie.locator('.row[data-row] input[type=date]').first().fill(st);await marie.keyboard.press('Enter');await marie.waitForSelector('.note');await marie.click('text=Placer au prochain créneau libre');A.equal(await marie.locator('.badge').count(),0);console.log('ok  conflit détecté puis résolu');
  // exports
- const dl=async t=>{await marie.click('text=Exporter');const[x]=await Promise.all([marie.waitForEvent('download'),marie.click(t)]);const f=path.join(TMP,x.suggestedFilename());await x.saveAs(f);return f;};
+ const dl=async t=>{await marie.evaluate(()=>{__planwil.ui.prefs.exTo='dl'});await marie.click('text=Exporter');const[x]=await Promise.all([marie.waitForEvent('download'),marie.click(t)]);const f=path.join(TMP,x.suggestedFilename());await x.saveAs(f);return f;};
  await marie.click('text=Tous les projets');await dl('text=Image (PNG)');const csv=fs.readFileSync(await dl('text=Tableau (CSV)'),'utf8');A.ok(csv.includes('Projet Alpha;;Essais'));
  await marie.evaluate(()=>{window.print=()=>{window.__printed=true}});await marie.click('text=Exporter');await marie.click('text=Imprimer ou PDF');await wait(marie,()=>window.__printed);await marie.pdf({path:path.join(TMP,'print.pdf'),preferCSSPageSize:true});
  // convergence + relecture à froid

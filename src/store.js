@@ -29,7 +29,7 @@
       if (!raw) fixOrder(p.tasks);
       for (const t of p.tasks) {
         const q = 't:' + t.id + '.'; f.set(q + 'x', 1); f.set(q + 'p', p.id); f.set(q + 'parent', t.parent || '');
-        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null); f.set(q + 'pt', t.pt || null);
+        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null); f.set(q + 'pt', t.pt || null); f.set(q + 'ign', t.ign || null);
         for (const l of t.preds) f.set('l:' + t.id + ':' + l.id, { type: l.type, lag: l.lag, ...(l.off ? { off: true } : {}) });
       }
     }
@@ -42,7 +42,7 @@
     for (const [k, v] of a) if (!b.has(k) && isExistence(k)) out.push([k, v, null]);
     return out;
   }
-  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
+  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'ign', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
   function materialize(map, still) {              // still : sans décaler les dates
     const raw = { format: 'planwil', version: 1, resource: { closures: [] }, settings: {}, library: [], templates: [], projects: [] }, P = new Map(), T = new Map(), links = [];
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
@@ -168,6 +168,12 @@
       let w; try { const fh = await dir.getFileHandle(name, { create: true }); w = await fh.createWritable(); await w.write(text); await w.close(); return; }
       catch (e) { err = e; try { if (w) await w.abort(); } catch (_) {} if (e && e.name === 'NotAllowedError') break; if (i < 5) await wait(150 * (i + 1) + Math.random() * 200); }
     } throw err;
+  }
+  /* Ajoute un fichier sans jamais en remplacer un : « nom (2).xlsx » si le nom est pris. Rend le nom retenu */
+  async function writeNew(dir, name, data) {
+    const i = name.lastIndexOf('.'), a = name.slice(0, i), x = name.slice(i); let n = name;
+    for (let k = 2; ; k++) { try { await dir.getFileHandle(n); } catch (e) { if (e.name === 'NotFoundError') break; if (e.name !== 'TypeMismatchError') throw e; } if (k > 999) throw new Error('trop de fichiers'); n = `${a} (${k})${x}`; }
+    try { await writeText(dir, n, data); } catch (e) { try { const h = await dir.getFileHandle(n); if (!(await h.getFile()).size) await dir.removeEntry(n); } catch (_) {} throw e; } return n;
   }
   /* Lit un planning sans l'ouvrir : rien n'est créé ni écrit dans le dossier. mine : modifications de ce poste pas encore envoyées */
   async function readOnly(dir, client, mine) {
@@ -374,6 +380,6 @@
     const l = pubClean(fn(now)); await writeText(dir, PUB, pubText(l)); return l;
   }
   const hasPlan = async dir => !!await subOf(dir);
-  const api = { passing, PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
+  const api = { passing, PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, writeNew, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Store = api;
 })(this);
