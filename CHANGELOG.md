@@ -1,5 +1,16 @@
 # Versions
 
+## 1.3.0
+
+- Exporter : **Projets au choix**, pour cocher les projets à exporter.
+- Reporting : les options de l'export pour le planning joint (période, début aujourd'hui, légende, liens, jalons, chemin critique, colonne des noms) et le logo dans PowerPoint.
+- PlanWil ouvert depuis un lecteur réseau : un message le signale. Edge n'y affiche pas toujours sa demande d'accès au dossier, et le planning restait bloqué sans explication.
+- Reporting : **favoris** pour retrouver d'un clic une configuration (lignes, colonnes, présentation, planning joint, projets choisis, modèle PowerPoint).
+- Reporting : bouton **Aperçu** pour voir le PDF ou le PowerPoint avant de les créer.
+- Reporting : le modèle PowerPoint choisi est retenu. Le bouton **PowerPoint** dit pourquoi il est grisé.
+- Correction : avec un modèle PowerPoint du dossier partagé, le bouton **PowerPoint** du reporting pouvait rester grisé après un changement d'onglet.
+- Exports : réglage **Ouvrir après l'export**, pour Excel, PowerPoint et l'agenda enregistrés dans le dossier de travail. Une copie va aussi dans vos téléchargements, que le navigateur propose d'ouvrir.
+
 ## 1.2.0
 
 - Reporting : la colonne **Commentaire** prend toute la place disponible, les autres se calent sur leur contenu. Le nom et les dates restent sur une seule ligne.
