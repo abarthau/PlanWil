@@ -1,6 +1,6 @@
 /* Correcteur orthographique français, entièrement local : le dictionnaire est dans la page (dico-fr.js), rien n'est envoyé.
    Il vérifie chaque mot, pas les accords ni la grammaire. */
-const Ortho = (() => {
+const Ortho = (() => { 'use strict';
   let D = null, wait = null; const extra = new Set(), ELI = /^(?:l|d|j|n|s|t|m|c|qu|jusqu|lorsqu|puisqu|quoiqu|presqu|quelqu|entr)'(?=.)/i;
   async function inflate(z) { const b = Uint8Array.from(atob(z), c => c.charCodeAt(0)); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
   const set = (u, n, abc) => { D = { n, L: u.subarray(0, n), a: u.subarray(n, 2 * n), b: u.subarray(2 * n, 3 * n), c: u.subarray(3 * n, 4 * n), abc: [...abc], ix: new Map([...abc].map((x, i) => [x, i])) }; }, load = () => wait || (wait = inflate(DICO.z).then(u => { set(u, DICO.n, DICO.abc); return true; }, e => { console.warn('dictionnaire', e); return false; }));

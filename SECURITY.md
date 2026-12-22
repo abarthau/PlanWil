@@ -14,4 +14,15 @@ Seule la dernière version publiée est corrigée.
 
 - Ce qui est enregistré, où et sous quelle forme : [Où sont vos données](https://github.com/abarthau/PlanWil/wiki/Protection-des-donnees).
 
+## Vérifications automatiques
+
+À chaque envoi sur GitHub :
+
+- les tests de PlanWil (une version n'est publiée que s'ils réussissent), dont ceux de la [grille ANSSI](https://github.com/abarthau/PlanWil/wiki/Grille-ANSSI) : chaque recommandation applicable du guide de l'ANSSI sur la sécurité côté navigateur est vérifiée ;
+- l'analyse du code par CodeQL, et chaque semaine la note OpenSSF Scorecard ;
+- la copie de Preact et HTM, comparée à la version officielle ;
+- `npm audit` sur les outils de test.
+
+Chaque version publiée est accompagnée de son empreinte SHA-256 (`PlanWil.html.sha256`).
+
 Le détail des protections, des limites et des conseils est dans le wiki : [Sécurité](https://github.com/abarthau/PlanWil/wiki/Securite).

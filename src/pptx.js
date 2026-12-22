@@ -1,6 +1,8 @@
 /* Export PowerPoint. Le dessin de l'export (SVG) est traduit en formes PowerPoint, qui restent modifiables,
    puis rangé dans un fichier .pptx : une archive zip de fichiers XML. Aucune bibliothèque externe. */
-const Pptx = (() => {
+const Pptx = (() => { 'use strict';
+  // Trusted Types : seule cette règle permet de lire le XML d'un modèle PowerPoint, dans un document inerte (rien ne s'y exécute)
+  const TT = typeof trustedTypes !== 'undefined' ? trustedTypes.createPolicy('planwil-modele', { createHTML: s => s }) : { createHTML: s => s };
   const SW = 12192000, SH = 6858000, M = 274320, NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', CT = 'application/vnd.openxmlformats-officedocument.presentationml.';
   // eslint-disable-next-line no-control-regex
   const esc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -137,7 +139,7 @@ const Pptx = (() => {
   /* ---------- modèles de l'entreprise (.potx, .pptx) ----------
      On garde le masque, les dispositions, le thème et les images du modèle ; le planning vient dans de nouvelles diapositives. */
   const text = u => new TextDecoder().decode(u), kids = (n, t) => n ? [...n.children].filter(c => c.localName === t) : [], kid = (n, ...p) => p.reduce((x, t) => kids(x, t)[0], n), RNS = REL.slice(0, -1), PNS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
-  const xml = u => { const d = new DOMParser().parseFromString(text(u), 'application/xml'); if (d.querySelector('parsererror')) throw new Error('Ce fichier est abîmé.'); return d; }, ser = d => HEAD + new XMLSerializer().serializeToString(d).replace(/^<\?xml[^>]*\?>\s*/, '');
+  const xml = u => { const d = new DOMParser().parseFromString(TT.createHTML(text(u)), 'application/xml'); if (d.querySelector('parsererror')) throw new Error('Ce fichier est abîmé.'); return d; }, ser = d => HEAD + new XMLSerializer().serializeToString(d).replace(/^<\?xml[^>]*\?>\s*/, '');
   const relsName = p => p.replace(/([^/]*)$/, '_rels/$1.rels'), solve = (from, to) => { const a = to[0] === '/' ? [] : from.split('/').slice(0, -1); for (const s of to.split('/')) if (s === '..') a.pop(); else if (s && s !== '.') a.push(s); return a.join('/'); };
   const relsOf = (z, p) => { const u = z.get(p ? relsName(p) : '_rels/.rels'); return u ? [...xml(u).documentElement.children].map(e => ({ id: e.getAttribute('Id'), type: (e.getAttribute('Type') || '').split('/').pop(), ext: e.getAttribute('TargetMode') === 'External', to: solve(p, e.getAttribute('Target') || '') })) : []; };
   const phs = (z, p) => kids(kid(xml(z.get(p)).documentElement, 'cSld', 'spTree'), 'sp').map(sp => { const h = kid(sp, 'nvSpPr', 'nvPr', 'ph'); if (!h) return null; const x = kid(sp, 'spPr', 'xfrm'), o = kid(x, 'off'), e = kid(x, 'ext'), g = (n, a) => +n.getAttribute(a); return { type: h.getAttribute('type') || 'obj', idx: h.getAttribute('idx'), sz: h.getAttribute('sz'), t: [...sp.getElementsByTagName('a:t')].map(n => n.textContent).join(''), box: o && e ? { x: g(o, 'x'), y: g(o, 'y'), w: g(e, 'cx'), h: g(e, 'cy') } : null }; }).filter(Boolean);

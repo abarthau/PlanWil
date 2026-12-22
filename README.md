@@ -124,6 +124,8 @@ Une activité peut dépendre d'une activité d'un autre projet : si la première
 
 Il y a conflit quand deux projets différents occupent le moyen le même jour, ou quand le moyen est indisponible. Dans la vue du moyen, vous pouvez décaler un projet au prochain créneau libre, ou cliquer sur **Résoudre automatiquement** pour traiter tous les conflits, selon l'ordre actuel ou la priorité des projets.
 
+Si le moyen change de configuration (salle en réunion, formation…), listez ses configurations et le temps pour passer de l'une à l'autre. Chaque changement est une tâche, proposée en modèle ; sans elle, PlanWil signale un conflit. L'aide à la planification peut regrouper les activités d'une même configuration. Voir [Configurations](https://github.com/abarthau/PlanWil/wiki/Le-moyen-et-les-conflits#configurations).
+
 Un planning gère un seul moyen : pour un autre moyen, utilisez un autre dossier. **Tous les moyens**, dans le **Menu**, les montre ensemble.
 
 ### Mettre en commun entre plusieurs moyens

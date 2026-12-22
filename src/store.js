@@ -19,17 +19,17 @@
   }
   function flatten(doc, raw) {                    // raw : sans toucher aux numéros d'ordre
     const f = new Map();
-    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
+    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('r.confs', doc.resource.confs || []); f.set('r.chg', doc.resource.chg || []); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
     for (const c of doc.resource.closures) f.set('c:' + c.id, { label: c.label, start: c.start, end: c.end });
     for (const m of doc.templates) f.set('m:' + m.id, { name: m.name, color: m.color, tasks: m.tasks, ...(m.kind ? { kind: m.kind } : {}) });
     for (const b of doc.library) f.set('b:' + E.libKey(b), { name: b.name, dur: b.dur, moyen: b.moyen, notes: b.notes, src: b.src, hidden: b.hidden });
     if (!raw) fixOrder(doc.projects);
     for (const p of doc.projects) {
-      const k = 'p:' + p.id + '.'; f.set(k + 'x', 1); f.set(k + 'name', p.name); f.set(k + 'photo', p.photo || ''); f.set(k + 'color', p.color); f.set(k + 'ord', p.ord); f.set(k + 'parent', p.parent || '');
+      const k = 'p:' + p.id + '.'; f.set(k + 'x', 1); f.set(k + 'name', p.name); f.set(k + 'photo', p.photo || ''); f.set(k + 'color', p.color); f.set(k + 'ord', p.ord); f.set(k + 'parent', p.parent || ''); f.set(k + 'conf', p.conf || '');
       if (!raw) fixOrder(p.tasks);
       for (const t of p.tasks) {
         const q = 't:' + t.id + '.'; f.set(q + 'x', 1); f.set(q + 'p', p.id); f.set(q + 'parent', t.parent || '');
-        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null); f.set(q + 'pt', t.pt || null); f.set(q + 'ign', t.ign || null);
+        for (const a of ['name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']) f.set(q + a, t[a]); f.set(q + 'mil', t.mil || ''); f.set(q + 'sym', t.sym || ''); f.set(q + 'prov', !!t.prov); f.set(q + 'prob', t.prob ?? null); f.set(q + 'pt', t.pt || null); f.set(q + 'ign', t.ign || null); f.set(q + 'conf', t.conf || ''); f.set(q + 'cfrom', t.cfrom || ''); f.set(q + 'who', t.who || '');
         for (const l of t.preds) f.set('l:' + t.id + ':' + l.id, { type: l.type, lag: l.lag, ...(l.off ? { off: true } : {}) });
       }
     }
@@ -42,13 +42,13 @@
     for (const [k, v] of a) if (!b.has(k) && isExistence(k)) out.push([k, v, null]);
     return out;
   }
-  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'ign', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
+  const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent', 'conf']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'ign', 'conf', 'cfrom', 'who', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
   function materialize(map, still) {              // still : sans décaler les dates
     const raw = { format: 'planwil', version: 1, resource: { closures: [] }, settings: {}, library: [], templates: [], projects: [] }, P = new Map(), T = new Map(), links = [];
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
     for (const [k, e] of map) {
       const v = e[1]; if (v == null) continue;
-      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.outlook') raw.settings.outlook = v; else if (k === 's.auto') raw.settings.auto = v;
+      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 'r.confs') raw.resource.confs = v; else if (k === 'r.chg') raw.resource.chg = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.outlook') raw.settings.outlook = v; else if (k === 's.auto') raw.settings.auto = v;
       else if (k[0] === 'm') raw.templates.push({ ...v, id: k.slice(2) });
       else if (k[0] === 'b') raw.library.push(v);
       else if (k[0] === 'c') raw.resource.closures.push({ ...v, id: k.slice(2) });

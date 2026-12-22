@@ -1,0 +1,18 @@
+# Dependabot : propose chaque mois, par une demande de fusion, la mise à jour des outils de test et des actions GitHub.
+# Rien n'est fusionné tout seul : les tests tournent sur la proposition, et vous décidez.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # Preact et HTM sont copiés dans src/vendor-htm-preact.js : leur mise à jour se fait à la main, fichier et version ensemble (voir test/anssi.test.js)
+      - dependency-name: htm

@@ -1,0 +1,41 @@
+# Analyse du code par CodeQL (GitHub) : recherche de failles dans le code de PlanWil et dans ces fichiers d'automatisation.
+# Résultats : onglet Security du dépôt, rubrique Code scanning.
+name: Analyse du code (CodeQL)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+permissions:
+  contents: read
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          # PlanWil.html est assemblé à partir de src/ ; Preact et le dictionnaire sont des composants tiers, vérifiés par test/anssi.test.js
+          config: |
+            paths-ignore:
+              - PlanWil.html
+              - _test
+              - src/vendor-htm-preact.js
+              - src/dico-fr.js
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

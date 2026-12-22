@@ -1,5 +1,15 @@
 # Versions
 
+## 1.4.0
+
+- Sécurité : grille des recommandations de l'ANSSI pour la sécurité côté navigateur, chacune vérifiée par un test (wiki : Grille ANSSI). Trusted Types, styles autorisés par leur empreinte, mode strict partout. Copie de Preact et HTM comparée à la version officielle. Analyse CodeQL et note OpenSSF Scorecard sur GitHub.
+- **Responsable** d'une activité, dans son panneau, avec les noms déjà utilisés en suggestion. Repris dans l'infobulle, la page À faire (filtre par responsable), les exports Excel et CSV, le reporting (colonne facultative) et la liste collée depuis Excel.
+- Configurations du moyen (salle en réunion, formation, réception…) : liste des configurations et durée des changements de l'une à l'autre, dans la vue du moyen.
+- Chaque activité qui occupe le moyen peut demander une configuration. Une bande colorée, sous la frise du moyen (vue du moyen, d'un projet, des conflits), montre sa configuration jour après jour.
+- Configuration donnée à **tout un projet** (et à ses sous-projets), dans ses options : ses activités sur le moyen la prennent, les nouvelles aussi.
+- Changement de configuration : une tâche en soi, proposée dans les modèles avec la durée du tableau. Sans elle, un conflit est signalé, avec un bouton pour l'ajouter.
+- Aide à la planification : **Regrouper les configurations** enchaîne les activités d'une même configuration et place les tâches de changement. La simulation compare le nombre de changements avant et après.
+
 ## 1.3.0
 
 - Exporter : **Projets au choix**, pour cocher les projets à exporter.

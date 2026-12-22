@@ -1,6 +1,6 @@
 /* Export Excel : un vrai classeur .xlsx (dates et nombres natifs, mise en forme, groupes de lignes). Aucune bibliothèque externe.
    Les textes sont toujours écrits comme du texte : une note qui commence par « = » ne devient jamais une formule. */
-const Xlsx = (() => {
+const Xlsx = (() => { 'use strict';
   const { zip, esc } = Pptx, HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', EPOCH = 25569;
   const colName = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; }, rgb = c => 'FF' + c.slice(1).toUpperCase();
   function styles() {                             // un style demandé plusieurs fois n'est écrit qu'une fois

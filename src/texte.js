@@ -1,7 +1,7 @@
 /* Texte mis en forme des commentaires : { t: texte brut, f: mise en forme }.
    f.r = [[début, fin, styles]] avec b gras, i italique, u souligné, r rouge ; f.l = [[ligne, 'u' puce ou 'o' numéro, retrait 0 à 2]].
    Le texte reste lisible seul, sans balise : aucune mise en forme ne peut contenir de code. */
-const Rich = (() => {
+const Rich = (() => { 'use strict';
   const MAX = 4000, RED = '#c01f2b', ORDER = 'biur', norm = k => [...ORDER].filter(c => k.includes(c)).join('');
   /* Mise en forme contrôlée ; undefined s'il n'y en a pas */
   function clean(t, f) {
@@ -37,11 +37,13 @@ const Rich = (() => {
   const BLOC = /^(DIV|P|LI|UL|OL|H[1-6]|TABLE|TBODY|THEAD|TR|BLOCKQUOTE|SECTION|ARTICLE|PRE|DL|DT|DD|HR|ADDRESS|HEADER|FOOTER)$/, SKIP = /^(STYLE|SCRIPT|HEAD|META|TITLE|IMG|SVG|IFRAME|OBJECT|BUTTON|INPUT|SELECT|TEXTAREA|TEMPLATE|LINK|VIDEO|AUDIO)$/i;
   const isRed = c => { let m = /^#([0-9a-f]{6})$/i.exec(c), v = m && [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)); if (!v && (m = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(c))) v = m.slice(1, 4).map(Number); return v ? v[0] > 150 && v[1] < 90 && v[2] < 90 : /^(red|darkred|crimson|firebrick)$/i.test(c); };
   /* Lit un texte mis en forme depuis l'éditeur, ou collé (paste) depuis Word, Excel ou une page */
+  // style d'un élément collé : relu par le CSSOM, car la politique de sécurité de la page ignore les attributs style du texte collé
+  const sty = n => { const v = n.getAttribute && n.getAttribute('style'); if (!v || typeof document === 'undefined') return n.style || {}; const e = document.createElement('span'); e.style.cssText = v; return e.style; };
   function fromDom(root, paste) {
     const lines = []; let cur = null, li = null; const open = () => { const x = li && !li.used ? { k: li.k, lv: li.lv } : { k: '', lv: 0 }; if (li) li.used = true; lines.push(cur = { ...x, seg: [] }); };
     const walk = (n, q, list) => {
       if (n.nodeType === 3) { const v = n.nodeValue.replace(/[\u200b\ufeff]/g, '').replace(/[\r\n\t\u00a0\u0000-\u001f]+/g, ' '); if (!v || (!cur && !v.trim() && (paste || /\n/.test(n.nodeValue)))) return; if (!cur) open(); cur.seg.push([v, norm(q)]); return; }
-      if (n.nodeType !== 1 || SKIP.test(n.tagName)) return; const g = n.tagName, s = n.style || {}; if (g === 'BR') { if (!cur) open(); cur = null; return; }
+      if (n.nodeType !== 1 || SKIP.test(n.tagName)) return; const g = n.tagName, s = sty(n); if (g === 'BR') { if (!cur) open(); cur = null; return; }
       const on = (k, v) => { q = v ? q + k : q.replaceAll(k, ''); }, w = s.fontWeight, deco = s.textDecorationLine || s.textDecoration || ''; if (g === 'B' || g === 'STRONG' || /^H[1-6]$/.test(g)) on('b', 1); if (w) on('b', w === 'bold' || w === 'bolder' || +w >= 600); if (g === 'I' || g === 'EM') on('i', 1); if (s.fontStyle) on('i', s.fontStyle === 'italic'); if (g === 'U' || g === 'INS' || deco.includes('underline')) on('u', 1); const c = s.color || (g === 'FONT' && n.getAttribute('color')); if (c) on('r', isRed(c));
       const bl = BLOC.test(g); if (bl) cur = null; if ((g === 'TD' || g === 'TH') && cur) cur.seg.push([' ', '']);
       if (g === 'UL' || g === 'OL') { const l = { k: g === 'OL' ? 'o' : 'u', lv: list ? Math.min(2, list.lv + 1) : 0 }, keep = li; li = null; for (const x of n.childNodes) walk(x, q, l); li = keep; }
