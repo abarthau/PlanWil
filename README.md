@@ -33,6 +33,10 @@ Le mode d'emploi complet est dans le [wiki](https://github.com/abarthau/PlanWil/
 
 ![Résoudre les conflits dans une simulation](docs/conflits.gif)
 
+**Les configurations du moyen** (outillages, aménagements d'une salle) : une bande de couleur, des tâches de changement, et le regroupement qui limite les changements :
+
+![Configurations du moyen et regroupement](docs/configurations.gif)
+
 **À plusieurs** sur le même planning, en même temps :
 
 ![Deux personnes modifient le même planning](docs/a-plusieurs.gif)
