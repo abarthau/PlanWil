@@ -174,3 +174,4 @@ dialog{border:1px solid var(--ctl);border-radius:8px;padding:22px;width:460px;ma
 .dlg .grpw{display:flex;flex-direction:row;align-items:center}.dlg .grpw input{flex:none;width:70px}
 .chgt thead th,.chgt tbody th{background:var(--proj);color:var(--ink)}.chgt td{color:var(--soft);background:var(--paper)}.chgt th,.chgt td{border-color:var(--line)}
 .chgsel{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.chgsel>span:first-child{flex-basis:100%;color:var(--soft)}.chgsel select{flex:1;min-width:0}.chgw .btn{margin-left:6px}
+.dlg p.cyber,.set p.cyber{margin-top:16px!important}
