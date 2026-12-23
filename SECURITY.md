@@ -19,7 +19,7 @@ Seule la dernière version publiée est corrigée.
 À chaque envoi sur GitHub :
 
 - les tests de PlanWil (une version n'est publiée que s'ils réussissent), dont ceux de la [grille ANSSI](https://github.com/abarthau/PlanWil/wiki/Grille-ANSSI) : chaque recommandation applicable du guide de l'ANSSI sur la sécurité côté navigateur est vérifiée ;
-- l'analyse du code par CodeQL, et chaque semaine la note OpenSSF Scorecard ;
+- l'analyse du code par CodeQL et la note OpenSSF Scorecard, à chaque envoi et chaque semaine ;
 - la copie de Preact et HTM, comparée à la version officielle ;
 - `npm audit` sur les outils de test.
 

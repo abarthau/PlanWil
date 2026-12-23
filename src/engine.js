@@ -1,18 +1,34 @@
-/* PlanWil – moteur de planification (aucune dépendance à l'interface).
-   Les dates sont des numéros de jour entiers (jours depuis le 01/01/1970). */
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   PlanWil – moteur de planification (aucune dépendance à l'interface).
+   Les dates sont des numéros de jour entiers (jours depuis le 01/01/1970) ; dans le planning enregistré, des textes « AAAA-MM-JJ ».
+   Utilisé par l'interface (window.Engine) et par les tests Node (require).
+
+   Plan : dates et calendrier (jours ouvrés, fériés) · planning vide et contrôle d'un fichier (normalize)
+     · hiérarchie (macro-activités) et jalons · liens, ordre de calcul et dates au plus tôt · réservations du moyen,
+     indisponibilités et conflits · configurations du moyen · liste collée depuis un tableur · base d'activités
+     · résolution automatique des conflits · marge et chemin critique · taux d'occupation · modèles · journal · agenda .ics */
 (function (root) {
   'use strict';
+  // Texte mis en forme (texte.js) : dans le navigateur il est déjà chargé, sous Node on le charge.
   const Txt = typeof require === 'function' ? require('./texte.js') : Rich;
+  // Une journée en millisecondes.
   const DAY = 86400000;
   /* Seules les vraies dates de 1990 à 2199 sont acceptées : une date absurde ferait parcourir des milliers d'années jour par jour */
   const fromISO = s => { const m = typeof s === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(s); if (!m || m[1] < 1990 || m[1] > 2199) return null; const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3])); return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] ? Math.round(d / DAY) : null; };
+  // Numéro de jour → date « AAAA-MM-JJ ».
   const toISO = d => new Date(d * DAY).toISOString().slice(0, 10);
+  // Jour de la semaine, 0 pour lundi.
   const dow = d => (((d + 3) % 7) + 7) % 7;           // 0 = lundi
+  // Année, mois (0 à 11) et jour d'un numéro de jour.
   const parts = d => { const t = new Date(d * DAY); return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate() }; };
+  // Aujourd'hui, en numéro de jour (heure locale).
   const today = () => { const n = new Date(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / DAY); };
+  // Numéro de semaine ISO (celle qui contient le jeudi).
   const isoWeek = d => { const th = d - dow(d) + 3; const y = parts(th).y; return 1 + Math.floor((th - Math.round(Date.UTC(y, 0, 1) / DAY)) / 7); };
 
+  // Jours fériés déjà calculés, par année.
   const holCache = {};
+  // Jours fériés français d'une année, Pâques et ses fêtes mobiles comprises.
   function frHolidays(y) {
     if (holCache[y]) return holCache[y];
     const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
@@ -25,6 +41,7 @@
       [D(11, 1), 'Toussaint'], [D(11, 11), 'Armistice 1918'], [D(12, 25), 'Noël']]);
   }
 
+  // Calendrier de travail : jours travaillés, fériés, ajout et retrait de jours ouvrés, fin d'une activité.
   function calendar(settings) {
     const wd = new Set(settings.workdays && settings.workdays.length ? settings.workdays : [0, 1, 2, 3, 4]);
     const hol = d => settings.holidays ? frHolidays(parts(d).y).get(d) : undefined;
@@ -42,17 +59,21 @@
     return { isWork, next, prev, add, end, count, hol };
   }
 
+  // Identifiant court et unique (projet, tâche, lien…).
   const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+  // Planning vide : moyen, réglages, base d'activités, modèles, projets.
   const emptyDoc = () => ({ format: 'planwil', version: 1, resource: { name: 'Moyen partagé', photo: '', logo: '', brand: true, closures: [], confs: [], chg: [] },
     settings: { workdays: [0, 1, 2, 3, 4], holidays: true, outlook: false, auto: { min: 10, keep: 20 } }, library: [], templates: [], projects: [] });
 
   /* Photo : petite image intégrée au planning, ou rien */
   const photo = s => typeof s === 'string' && s.length < 90000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
 
+  // arr : liste d'objets seulement ; str : texte ou valeur par défaut.
   const arr = x => Array.isArray(x) ? x.filter(o => o && typeof o === 'object') : [], str = (x, d) => typeof x === 'string' ? x || d : typeof x === 'number' ? String(x) : d;
   /* Remet d'aplomb un document lu sur disque : chaque valeur est ramenée au type attendu, car le fichier a pu être modifié ou abîmé. Lève une erreur s'il n'est pas reconnaissable. */
   /* Sauvegarde automatique : toutes les min minutes (0 : jamais), keep copies gardées */
   const autoOf = a => { const n = (v, lo, hi, d) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; return { min: n(a && a.min, 0, 480, 10), keep: n(a && a.keep, 1, 200, 20) }; };
+  // Contrôle un planning lu sur disque : chaque valeur est ramenée au type et aux limites attendus, ce qui est inconnu est retiré. Refuse un fichier qui n'est pas un planning ou d'une version plus récente.
   function normalize(raw) {
     if (!raw || raw.format !== 'planwil' || !Array.isArray(raw.projects)) throw new Error('Ce fichier n’est pas un planning PlanWil.');
     if (raw.version > 1) throw new Error('Ce planning a été créé avec une version plus récente de PlanWil.');
@@ -84,12 +105,17 @@
      Une activité qui a des sous-activités (champ parent, MAXL niveaux au plus) est une macro : ses dates, sa durée
      et son avancement découlent d'elles. Un lien posé sur une macro vaut pour tout ce qu'elle contient. */
   const MAXL = 5;
+  // Sous-activités directes d'une macro-activité.
   const kids = (p, id) => p.tasks.filter(t => t.parent === id);
   /* tout ce que contient une macro, à tous les niveaux ; leaves : seulement les activités sans sous-activité */
   const desc = (p, id) => { const ch = index(p).ch, out = [], add = k => (ch.get(k) || []).forEach(t => { out.push(t); add(t.id); }); add(id); return out; };
+  // Activités sans sous-activité contenues dans une macro.
   const leaves = (p, id) => { const ix = index(p), t = ix.by.get(id); return t && ix.ch.has(id) ? ix.leaves(t) : []; };
+  // Macros qui contiennent t, de la plus proche à la plus haute.
   const ups = (p, t) => index(p).ups(t);           // macros qui contiennent t, de la plus proche à la plus haute
+  // Niveau d'une activité : 1 pour le plus haut.
   const level = (p, t) => ups(p, t).length + 1;    // 1 : le plus haut
+  // Nombre de niveaux sous une activité, elle comprise.
   const height = (p, id) => { const ch = index(p).ch, h = k => 1 + Math.max(0, ...(ch.get(k) || []).map(t => h(t.id))); return h(id); };   // nombre de niveaux, elle comprise
   /* ----- jalons : activités de durée 0, d'entrée (in : ce que le projet reçoit) ou de sortie (out : ce qu'il livre) -----
      Tant que le type n'est pas choisi (champ mil), il se déduit : sans prédécesseur, c'est une entrée.
@@ -97,20 +123,25 @@
      sym : symbole, « :nom » pour un dessin fourni, sinon un emoji ou deux caractères. */
   /* commentaire d'avancement : pt = { t: texte, f: mise en forme, d: jour de la dernière revue, p: { t, f, d } texte de la revue précédente } */
   const onePoint = x => x && typeof x === 'object' && fromISO(x.d) != null ? { ...Txt.make(str(x.t, '').slice(0, Txt.MAX), x.f), d: x.d } : null, pointOf = t => { const a = onePoint(t.pt), b = a && onePoint(t.pt.p); return a ? { pt: b ? { ...a, p: b } : a } : {}; };
+  // Met à jour le point d'avancement d'une activité, en gardant le précédent quand le jour change.
   function setPoint(t, text, day) { const o = t.pt, v = text && typeof text === 'object' ? Txt.make(text.t, text.f) : { t: String(text).trim().slice(0, Txt.MAX) }, old = o && (o.d === day || Txt.same(o, v) || !o.t ? o.p : { ...Txt.make(o.t, o.f), d: o.d }); t.pt = { ...v, d: day, ...(old ? { p: old } : {}) }; }
+  // symOf : symbole de jalon accepté ; milOf : champs de jalon (entrée, sortie, symbole) contrôlés.
   const symOf = x => typeof x === 'string' && x.length <= 24 ? x.replace(/[\u0000-\u001f<>]/g, '').trim() : '', milOf = t => ({ ...(t.mil === 'in' || t.mil === 'out' ? { mil: t.mil } : {}), ...(symOf(t.sym) ? { sym: symOf(t.sym) } : {}) }), milKind = t => t.mil || (t.preds.length ? 'out' : 'in');
   /* ----- sous-projets : un projet peut en contenir d'autres (champ parent), sur un seul niveau ----- */
   const subs = (doc, p) => doc.projects.filter(q => q.parent === p.id), fam = (doc, p) => [p, ...subs(doc, p)];
+  // Index d'un projet : tâches par identifiant, enfants, parents, feuilles. Recalculé à chaque appel, il reste simple et sûr.
   function index(p) {
     const by = new Map(p.tasks.map(t => [t.id, t])), ch = new Map();
     for (const t of p.tasks) if (t.parent && by.has(t.parent)) { if (!ch.has(t.parent)) ch.set(t.parent, []); ch.get(t.parent).push(t); }
     const up = t => t.parent ? by.get(t.parent) : undefined;
     return { by, ch, up, ups: t => { const o = []; for (let u = up(t); u && o.length < 50 && !o.includes(u); u = up(u)) o.push(u); return o; }, leaves: t => { const o = [], add = x => { for (const c of ch.get(x.id) || []) if (ch.has(c.id)) add(c); else o.push(c); }; add(t); return o; } };
   }
+  // Ce dont dépendent les dates d'une activité : ses liens, ceux de ses macros, et ses sous-activités.
   function deps(ix, t) {                           // ce dont dépendent les dates d'une activité
     const out = t.preds.map(l => l.id); for (const u of ix.ups(t)) for (const l of u.preds) out.push(l.id);
     for (const c of ix.ch.get(t.id) || []) out.push(c.id); return out.filter(id => ix.by.has(id));
   }
+  // Ordre de calcul des activités (tri topologique) ; s'arrête sur une boucle.
   function topo(p) {
     const ix = index(p), state = new Map(), out = [];
     const visit = t => {
@@ -122,12 +153,14 @@
     for (const t of p.tasks) visit(t);
     return out;
   }
+  // Le projet contient-il une boucle de liens ?
   const hasLoop = p => topo(p).length < p.tasks.length;
   /* Lier from → to créerait-il une boucle ? */
   function wouldLoop(p, fromId, toId) {
     if (fromId === toId) return true; const t = p.tasks.find(x => x.id === toId); if (!t) return false;
     t.preds.push({ id: fromId, type: 'FS', lag: 0 }); const r = hasLoop(p); t.preds.pop(); return r;
   }
+  // Toutes les activités qui dépendent, de proche en proche, de celle-ci.
   function successors(p, id) {
     const ix = index(p), rev = new Map(), out = new Set(), st = [id];
     for (const t of p.tasks) for (const d of deps(ix, t)) { if (!rev.has(d)) rev.set(d, []); rev.get(d).push(t.id); }
@@ -165,11 +198,14 @@
       if (!L.length) { G.tasks.forEach(t => { t.preds = []; }); break; } const [, t, l] = L[L.length - 1]; t.preds = t.preds.filter(x => x !== l);
     }
   }
+  // Range un projet seul : ses liens vers d'autres projets sont retirés.
   const tidy = p => tidyDoc({ projects: [p] });      // un projet seul : les liens vers d'autres projets sont retirés
 
   /* Début à donner pour finir un jour voulu, à durée égale. Un jour non travaillé ramène au jour ouvré précédent. */
   const startForEnd = (cal, day, dur) => cal.add(cal.prev(day), -Math.max(0, dur - 1));
+  // Premier jour d'une activité.
   const S = t => fromISO(t.start);
+  // Dernier jour d'une activité, selon le calendrier.
   const E = (cal, t) => cal.end(S(t), t.dur);
   /* Premier jour possible d'une activité du fait d'un lien. Un jalon tombe en fin de journée. */
   function linkMin(cal, pred, t, l) {
@@ -177,6 +213,7 @@
     const e = E(cal, pred);
     return t.dur === 0 ? cal.add(e, l.lag) : cal.add(cal.next(e + 1), l.lag);
   }
+  // Premier jour possible d'une activité d'après ses liens (et ceux de ses macros) ; by : le lien qui l'impose.
   function earliest(cal, p, t, ix) {
     ix = ix || index(p); let min = null, by = null;
     for (const l of [t, ...ix.ups(t)].flatMap(u => u.preds)) { const q = ix.by.get(l.id); if (!q || l.off) continue; const m = linkMin(cal, q, t, l); if (min == null || m > min) { min = m; by = q; } }
@@ -213,12 +250,14 @@
   function settle(cal, p) {
     const ix = index(p); for (const u of p.tasks) for (const l of u.preds) { const q = l.off && ix.by.get(l.id); if (q && (ix.ch.has(u.id) ? ix.leaves(u) : [u]).every(t => linkMin(cal, q, t, l) <= S(t))) delete l.off; }
   }
+  // Premier et dernier jour d'un projet.
   function span(cal, p) {
     if (!p.tasks.length) return null;
     let a = Infinity, b = -Infinity;
     for (const t of p.tasks) { a = Math.min(a, S(t)); b = Math.max(b, E(cal, t)); }
     return { start: a, end: b };
   }
+  // Avancement d'un projet en %, pondéré par la durée de chaque activité.
   function progress(p) { let n = 0, d = 0; const ch = index(p).ch; for (const t of p.tasks) if (!ch.has(t.id)) { n += t.dur * t.done; d += t.dur; } return d ? Math.round(n / d) : 0; }
 
   /* Réservations du moyen, par ordre chronologique */
@@ -227,16 +266,20 @@
     for (const p of doc.projects) for (const t of p.tasks) if (t.moyen && t.dur > 0) out.push({ p, t, start: S(t), end: E(cal, t), prov: !!t.prov });
     return out.sort((a, b) => a.start - b.start || a.end - b.end);
   }
+  // Indisponibilités du moyen, triées, avec leurs dates en numéros de jour.
   const closuresOf = doc => doc.resource.closures.map(c => ({ c, start: fromISO(c.start), end: fromISO(c.end) })).sort((a, b) => a.start - b.start);
 
   /* Indisponibilités ignorées pour une activité (champ ign). Chaque marque porte les dates de la période : si elles changent, le conflit est de nouveau signalé. */
   const ignKey = c => c.id + '@' + c.start + '/' + c.end, ignores = (t, c) => !!t.ign && t.ign.includes(ignKey(c));
+  // Indisponibilités ignorées par une activité, contrôlées (champ ign).
   const ignOf = t => { const l = [...new Set((Array.isArray(t.ign) ? t.ign : []).filter(x => typeof x === 'string' && x.length < 200))].sort().slice(0, 100); return l.length ? { ign: l } : {}; };
+  // Ignore ou non une indisponibilité pour une activité.
   function setIgnore(doc, t, c, on) { const l = (t.ign || []).filter(k => k !== ignKey(c) && doc.resource.closures.some(x => ignKey(x) === k)); if (on) l.push(ignKey(c)); if (l.length) t.ign = l.sort(); else delete t.ign; }
   /* ----- configurations du moyen -----
      confs : [{ id, name }] ; chg : [{ a, b, d }], d jours ouvrés pour passer de la configuration a à b (0 : dans la journée).
      Une activité qui occupe le moyen peut demander une configuration (champ conf). Sans configuration, elle n'en impose aucune. */
   const MAXC = 12;
+  // Configurations du moyen et temps de changement, contrôlés (12 configurations au plus, 0 à 250 jours).
   function confsOf(r) {
     const confs = [], ids = new Set();
     for (const c of arr(r.confs)) { const id = str(c.id, ''), name = str(c.name, '').trim().slice(0, 60); if (id && id.length < 40 && !ids.has(id) && confs.length < MAXC) { ids.add(id); confs.push({ id, name: name || 'Configuration' }); } }
@@ -245,7 +288,9 @@
   }
   /* Configuration imposée à un projet : la sienne, sinon celle du projet qui le contient */
   function projConf(doc, p) { if (!p || !doc.resource) return ''; const ok = id => id && (doc.resource.confs || []).some(c => c.id === id) ? id : ''; return ok(p.conf) || (p.parent ? ok(((doc.projects || []).find(q => q.id === p.parent) || {}).conf) : ''); }
+  // Nom d'une configuration.
   const confName = (doc, id) => ((doc.resource.confs || []).find(c => c.id === id) || {}).name || '';
+  // Jours nécessaires pour passer de la configuration a à b (0 si rien n'est indiqué).
   const chgDays = (doc, a, b) => a === b ? 0 : ((doc.resource.chg || []).find(x => x.a === a && x.b === b) || { d: 0 }).d;
   /* Passages d'une configuration à l'autre, dans l'ordre. Une tâche de changement (champ cfrom) fait passer le moyen de cfrom à conf.
      kind : task (par une tâche de changement), free (temps de changement nul), missing (sans tâche de changement), wrong (la tâche part d'une autre configuration), overlap (deux configurations le même jour) */
@@ -298,10 +343,14 @@
     for (let i = 0; i < text.length; i++) { const x = text[i]; if (q) { if (x === '"') { if (text[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; } else if (x === '"' && c === '' && text.indexOf('"', i + 1) > 0) q = true; else if (x === sep) { rows[rows.length - 1].push(c); c = ''; } else if (x === '\n') { rows[rows.length - 1].push(c); c = ''; rows.push([]); } else c += x; }
     rows[rows.length - 1].push(c); return rows.filter(r => r.some(x => x.trim()));
   }
+  // Lit une date collée : AAAA-MM-JJ, JJ/MM/AAAA, « lun. 12/01 »…
   const readDate = s => { s = String(s).trim(); let m = /^(\d{4})-(\d\d?)-(\d\d?)(?:[ T].*)?$/.exec(s); const z = x => String(x).padStart(2, '0'); if (m) return fromISO(`${m[1]}-${z(m[2])}-${z(m[3])}`); m = /^(?:[a-zé]+\.? )?(\d\d?)[/.-](\d\d?)[/.-](\d{4}|\d\d)$/i.exec(s); if (m) return fromISO(`${m[3].length === 2 ? '20' + m[3] : m[3]}-${z(m[2])}-${z(m[1])}`);
     m = /^(?:[a-zé]+\.? )?(\d\d?)(?:er)? ([a-zéû]+)\.?,? (\d{4})$/i.exec(s); if (!m) return null; const k = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec'].findIndex(x => plain(m[2]).startsWith(x)); return k < 0 ? null : fromISO(`${m[3]}-${z(k + 1)}-${z(m[1])}`); };
+  // Lit une durée collée : « 5 », « 5 j », « 5 jours ouvrés »…
   const readNum = s => { const m = /^(\d+(?:[.,]\d+)?) ?(?:j|jrs?|jours?(?: ouvrés?)?|d|days?)?\.?$/i.exec(String(s).trim().replace(/\u00a0/g, ' ')); return m ? Math.ceil(+m[1].replace(',', '.')) : null; };
+  // Lit un oui collé : oui, x, 1, vrai, ✓…
   const yes = s => /^(oui|o|x|1|vrai|true|yes|✓|✔)$/i.test(String(s).trim());
+  // Liste collée depuis Excel ou un texte : repère les colonnes (activité, durée, début, moyen, responsable…) et lit chaque ligne.
   function parseList(text, max = 500) {
     const R = cells(text); if (!R.length) return { rows: [], cols: {}, cut: 0 }; const W = Math.max(...R.map(r => r.length)), K = [['name', /^(activites?|taches?|noms?|libelles?|designation|sous taches?|etapes?|task( name)?|name|nom de la tache)$/], ['dur', /^(durees?|jours|nb jours|duree \(.*|jours ouvres|duration)/], ['start', /^(debut|date de debut|start( date)?|date debut)$/], ['who', /^(responsables?|pilotes?|porteurs?|qui|owner|assignee|assigned to|resource names?)$/], ['end', /^(fin|date de fin|end( date)?|finish|date fin)$/], ['done', /^(avancement|% ?(acheve|fait|complete)|fait|progres)/], ['notes', /^(notes?|commentaires?|remarques?)$/], ['moyen', /^(moyen|occupe|machine)/], ['level', /^(niveau|level|niveau hierarchique)$/]];
     let C = {}; const head = R[0].map(plain); for (const [k, re] of K) { const i = head.findIndex((h, j) => re.test(h) && !Object.values(C).includes(j)); if (i >= 0) C[k] = i; } const titled = C.name != null || Object.keys(C).length > 1, L = titled ? R.slice(1) : R; if (!titled) C = {};
@@ -333,7 +382,9 @@
      Une entrée = un nom + une durée + « occupe le moyen ». Elle réunit les activités présentes dans les
      projets et celles gardées en mémoire (doc.library) au moment où elles ont été supprimées. */
   const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+  // Clé d'une activité de la base : nom, durée, occupation du moyen.
   function libKey(t) { return plain(t.name) + '|' + t.dur + '|' + (t.moyen && t.dur ? 1 : 0); }
+  // Base d'activités : celles enregistrées et celles des projets, avec leur nombre d'emplois.
   function library(doc) {
     const m = new Map();
     for (const b of doc.library) m.set(libKey(b), { ...b, key: libKey(b), n: 0, src: b.src ? [b.src] : [] });
@@ -344,6 +395,7 @@
     } }
     return [...m.values()].sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1));
   }
+  // Propositions de la base pour un texte tapé : tous les mots doivent figurer, les plus employées d'abord.
   function suggest(list, text, max) {
     const q = plain(text), w = q.split(' ').filter(Boolean), out = [];
     for (const e of list) { if (e.hidden) continue; const s = plain(e.name); if (!w.every(x => s.includes(x))) continue; out.push([s === q ? 0 : s.startsWith(q) ? 1 : w.every(x => (' ' + s).includes(' ' + x)) ? 2 : 3, e]); }
@@ -412,7 +464,9 @@
   }
   /* Activités à recalculer : celles du projet et, s'il y a des liens entre projets, tout le planning */
   const scope = (p, doc) => doc && all(doc).tasks.some(t => t.preds.length && t.preds.some(l => !p.tasks.some(x => x.id === l.id)) && p.tasks.includes(t)) ? all(doc) : p;
+  // Marge d'une activité : jours de retard possibles sans repousser la fin du projet (recherche par doublement puis dichotomie).
   function slack(cal, p, id, doc, max) { const G = scope(p, doc), e = span(cal, p).end; let lo = 0, hi = 1; max = max || 250; while (hi <= max && endIfLate(cal, p, G, id, hi) <= e) { lo = hi; hi *= 2; } if (hi > max) return max; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (endIfLate(cal, p, G, id, m) <= e) lo = m; else hi = m; } return lo; }
+  // Chemin critique : activités dont le moindre retard repousse la fin du projet.
   function critical(cal, p, doc) { const out = new Set(), s = span(cal, p); if (!s) return out; const G = scope(p, doc); for (const t of p.tasks) if ((t.dur === 0 && E(cal, t) === s.end) || endIfLate(cal, p, G, t.id, 1) > s.end) out.add(t.id); return out; }
 
   /* ----- taux d'occupation du moyen sur des périodes [début, fin] ----- */
@@ -432,19 +486,24 @@
     const p = { tasks: arr(m.tasks).map(t => ({ id: str(t.id, ''), name: str(t.name, ''), off: Math.min(5000, Math.max(0, Math.round(+t.off) || 0)), dur: Math.min(2000, Math.max(0, Math.round(+t.dur) || 0)), moyen: !!t.moyen, notes: str(t.notes, ''), parent: str(t.parent, ''), ...milOf(t), preds: arr(t.preds).map(l => ({ id: str(l.id, ''), type: l.type === 'SS' ? 'SS' : 'FS', lag: Math.min(5000, Math.max(-5000, Math.round(+l.lag) || 0)) })) })) };
     tidy(p); return { id: str(m.id, uid()), name: str(m.name, '').trim(), color: Number.isInteger(m.color) ? m.color : 0, ...(m.kind === 'act' ? { kind: 'act' } : {}), tasks: p.tasks };
   }
+  // Projet → modèle : dates remplacées par des décalages en jours ouvrés.
   function toTemplate(cal, p, id) { const s = span(cal, p); return cleanTemplate({ id, name: p.name, color: p.color, tasks: p.tasks.map(t => ({ ...t, off: shift(cal, cal.next(s.start), cal.next(S(t))) })) }); }
   /* modèle d'une activité, ou d'une macro-activité avec ses sous-activités ; les liens vers le reste du projet n'en font pas partie */
   function toActTemplate(cal, p, t, id) {
     const l = [t, ...desc(p, t.id)], has = new Set(l.map(x => x.id)), s = cal.next(Math.min(...l.map(S)));
     return cleanTemplate({ id, name: t.name, kind: 'act', tasks: l.map(x => ({ ...x, parent: x === t ? '' : x.parent, preds: x.preds.filter(k => has.has(k.id)), off: shift(cal, s, cal.next(S(x))) })) });
   }
+  // Durée totale d'un modèle, en jours ouvrés.
   const tplDays = m => Math.max(...m.tasks.map(t => t.off + t.dur)) - Math.min(...m.tasks.map(t => t.off));
+  // Modèle → nouveau projet commençant le jour voulu, avec de nouveaux identifiants.
   function fromTemplate(cal, m, name, start, color) {
     const ids = new Map(m.tasks.map(t => [t.id, uid()])), a = cal.next(start);
     const p = { id: uid(), name, photo: '', color, parent: '', tasks: m.tasks.map(t => ({ id: ids.get(t.id), name: t.name, start: toISO(cal.add(a, t.off)), dur: t.dur, moyen: t.moyen, done: 0, notes: t.notes, parent: ids.get(t.parent) || '', ...milOf(t), preds: t.preds.map(l => ({ ...l, id: ids.get(l.id) })) })) };
     tidy(p); propagate(cal, p); return p;
   }
+  // Fabrique un modèle intégré à partir d'une liste [nom, durée, moyen, prédécesseurs, parent].
   const mkT = (id, name, color, list) => cleanTemplate({ id, name, color, tasks: list.map(([n, dur, moyen, pre, parent], i) => ({ id: 'k' + i, name: n, dur, moyen: !!moyen, off: 0, parent: parent == null ? '' : 'k' + parent, preds: (pre || []).map(x => ({ id: 'k' + x, type: 'FS', lag: 0 })) })) });
+  // Modèles fournis avec PlanWil.
   const builtin = () => [
     mkT('std-essais', 'Campagne d’essais', 3, [['Définition du besoin', 3], ['Préparation des pièces', 5, 0, [0]], ['Essais', 1, 0, [1]], ['Montage et réglages', 2, 1, [], 2], ['Essais', 5, 1, [3], 2], ['Démontage', 1, 1, [4], 2], ['Analyse des résultats', 4, 0, [2]], ['Rapport', 3, 0, [6]], ['Clôture', 0, 0, [7]]]),
     mkT('std-dev', 'Développement de produit', 1, [['Cahier des charges', 5], ['Conception', 1, 0, [0]], ['Étude préliminaire', 5, 0, [], 1], ['Conception détaillée', 10, 0, [2], 1], ['Revue de conception', 0, 0, [1]], ['Prototype', 10, 0, [4]], ['Essais de validation', 5, 1, [5]], ['Corrections', 5, 0, [6]], ['Essais finaux', 3, 1, [7]], ['Mise en production', 0, 0, [8]]]),
@@ -453,6 +512,7 @@
 
   /* ----- journal : décrit en une phrase ce qui a changé entre deux états ----- */
   const MO = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], dateFr = iso => { const p = parts(fromISO(iso)); return (p.d === 1 ? '1er' : p.d) + ' ' + MO[p.m] + ' ' + p.y; };
+  // Phrases du journal : ce qui a changé entre deux états du planning. full : chaque déplacement compris.
   function describe(a, b, full) {                  // full : toutes les lignes, chaque déplacement compris
     const out = [], q = t => `« ${t.name || 'Sans nom'} »`, where = new Map([...a.projects, ...b.projects].flatMap(p => p.tasks.map(t => [t.id, [p, t]]))), far = (id, p) => { const x = where.get(id); return !x ? '« ? »' : q(x[1]) + (x[0].id !== p.id ? ` (${x[0].name})` : ''); }, live = new Set(b.projects.flatMap(p => p.tasks.map(t => t.id))), pa = new Map(a.projects.map(p => [p.id, p])), pb = new Map(b.projects.map(p => [p.id, p])), was = new Map(a.projects.flatMap(p => p.tasks.map(t => [t.id, p]))), moved = []; let pid = '', tid = '';
     const say = (s, p, t) => { out.push(s); if (p && !pid) pid = p.id; if (t && !tid) tid = t.id; }, n = (k, s) => k + ' ' + s + (k > 1 ? 's' : '');
@@ -495,6 +555,7 @@
     for (const c of closuresOf(doc)) out.push({ id: c.c.id, start: toISO(c.start), end: toISO(c.end + 1), title: `${doc.resource.name} : indisponible${c.c.label ? ' - ' + c.c.label : ''}`, project: '', moyen: true, body: '' });
     return out.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
   }
+  // Fichier agenda .ics (Outlook) : texte échappé, lignes repliées à 75 octets comme l'exige la norme.
   function ics(events, name, now) {
     const esc = s => String(s).replace(/\\/g, '\\\\').replace(/([;,])/g, '\\$1').replace(/\r?\n/g, '\\n'), d = s => s.replace(/-/g, ''), enc = new TextEncoder();
     const fold = l => { let o = '', n = 0; for (const ch of l) { const k = enc.encode(ch).length; if (n + k > 74) { o += '\r\n '; n = 1; } o += ch; n += k; } return o; };
@@ -503,6 +564,7 @@
     return L.concat('END:VCALENDAR', '').map(fold).join('\r\n');
   }
 
+  // Planning d'exemple (« Essayer avec un exemple »).
   function sample() {
     const d = emptyDoc(), cal = calendar(d.settings), t0 = cal.next(today() - dow(today()));
     d.resource.name = 'Machine';
@@ -523,6 +585,7 @@
     return d;
   }
 
+  // Interface publique du moteur.
   const api = { projConf, confChanges, confName, chgDays, chgTask, MAXC, index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, setIgnore, setPoint, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

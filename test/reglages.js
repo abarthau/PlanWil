@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Réglages : apparences, semaine de travail, jours non travaillés masqués, vue d'ouverture
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),c=await b.newContext({viewport:{width:1440,height:800},locale:'fr-FR'}),p=await c.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.stack));await p.clock.setFixedTime(new Date('2026-12-16T10:00:00'));const W=(t=80)=>p.waitForTimeout(t),url=require('url').pathToFileURL(path.join(__dirname,'..','PlanWil.html')).href;

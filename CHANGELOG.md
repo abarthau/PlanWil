@@ -2,6 +2,7 @@
 
 ## 1.4.0
 
+- Maintenance : le code est commenté (rôle et plan de chaque fichier, une ligne par fonction et composant). Aucune ligne de code n'a changé. README et wiki relus pour la version 1.4.0 : configurations, responsable, grille ANSSI.
 - Sécurité : grille des recommandations de l'ANSSI pour la sécurité côté navigateur, chacune vérifiée par un test (wiki : Grille ANSSI). Trusted Types, styles autorisés par leur empreinte, mode strict partout. Copie de Preact et HTM comparée à la version officielle. Analyse CodeQL et note OpenSSF Scorecard sur GitHub. Dans Réglages, À propos, **Vos données** résume la sécurité et les tests, avec un lien vers la grille.
 - **Responsable** d'une activité, dans son panneau, avec les noms déjà utilisés en suggestion. Repris dans l'infobulle, la page À faire (filtre par responsable), les exports Excel et CSV, le reporting (colonne facultative) et la liste collée depuis Excel.
 - Configurations du moyen (salle en réunion, formation, réception…) : liste des configurations et durée des changements de l'une à l'autre, dans la vue du moyen.

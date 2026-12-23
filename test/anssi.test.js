@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Grille ANSSI : « Recommandations pour la mise en œuvre d'un site web : maîtriser les standards de sécurité côté navigateur » (v2.0, 2021).
 // Chaque test porte le numéro de la recommandation vérifiée. Le détail, y compris les recommandations sans objet pour PlanWil, est dans le wiki (page Grille-ANSSI).
 // Le comportement dans le navigateur (HTML, styles et scripts refusés) est vérifié dans test/securite.js ; tout refus imprévu fait échouer les tests d'interface (test/jour.js).

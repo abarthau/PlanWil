@@ -1,25 +1,57 @@
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   PlanWil – interface (Preact + HTM, sans étape de compilation).
+   Chargé en dernier, après Preact et HTM (vendor-htm-preact.js), texte.js, engine.js (window.Engine), store.js (window.Store), pptx.js, xlsx.js, le dictionnaire et ortho.js.
+
+   Principes
+   - Tout l'état de l'interface est dans l'objet ui ; paint() redessine toute l'application.
+   - Le planning n'est modifié que par act(fn) : fn reçoit une copie, la modifie, et la réplique (rep) enregistre et partage la différence.
+     rep.doc est le planning en cours ; D() renvoie l'aperçu à afficher s'il y en a un (simulation, comparaison).
+   - Un nouveau champ d'activité ou de projet se déclare dans engine.js (normalize) ET dans store.js (flatten, PA/TA), sinon il est perdu.
+   - Sécurité : jamais de HTML en texte ni d'évaluation de code (Trusted Types, voir la grille ANSSI du wiki) ; aucun envoi en ligne.
+
+   Plan du fichier (sections « ---------- … ---------- »)
+     apparences · état · photos · actions (activités, sélection, configurations, responsables, liens, projets)
+     simulation · modèles et chemin critique · fichiers (exports CSV, agenda, sauvegardes) · dossier partagé
+     dossiers de travail partagés · tailles réglables · petits composants
+     dessin du planning (écran et export) · export (image, PDF, PowerPoint, Excel) · planning interactif (Gantt)
+     panneau d'une activité · jalons · bas de la vue Moyen (conflits, indisponibilités, configurations) · mise à jour
+     menus et réglages · éléments communs à plusieurs moyens · à faire · texte mis en forme · revue et reporting
+     recherche (Ctrl + F) · coller une liste · premiers créneaux libres · tous les moyens · exports favoris · écrans (App) */
 (function () {
 'use strict';
-// Trusted Types : la page refuse de transformer un texte en HTML ou en code. Seule exception, cette règle, pour le texte collé dans un commentaire : il est lu dans un document inerte (rien ne s'y exécute), puis seul ce que PlanWil reconnaît est recréé, élément par élément.
 // Correcteur du navigateur toujours coupé : certains l'envoient en ligne. Le réglage de la page ne suffit pas pour toutes les versions de Chromium, il est donc reposé sur chaque champ qui reçoit la main.
 document.addEventListener('focusin', e => { const t = e.target; if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && t.spellcheck !== false) { t.spellcheck = false; t.setAttribute('writingsuggestions', 'false'); } }, true);
+// Trusted Types : la page refuse de transformer un texte en HTML ou en code. Seule exception, cette règle, pour le texte collé dans un commentaire : il est lu dans un document inerte (rien ne s'y exécute), puis seul ce que PlanWil reconnaît est recréé, élément par élément.
 const TT = window.trustedTypes ? trustedTypes.createPolicy('planwil-colle', { createHTML: s => s }) : { createHTML: s => s };
+// Moteur (engine.js), partage (store.js) et Preact/HTM : html`…` décrit l'interface, render l'affiche.
 const E = window.Engine, S = window.Store, { html, render, useState, useEffect, useLayoutEffect, useRef, Component } = window.htmPreact;
+// Couleurs des projets et leurs noms. Le rouge n'y figure pas : il est réservé aux conflits.
 const PAL = ['#1d5fc4', '#8a96a1', '#6bb0ec', '#7a55cc', '#e0930f', '#4a8428', '#8a5f3f', '#a83f8f'], NAMES = ['Bleu', 'Gris acier', 'Bleu clair', 'Violet', 'Ambre', 'Vert', 'Brun', 'Prune']   /* pas de rouge : il est réservé aux conflits */;
+// Couleur du texte lisible sur chaque couleur de projet.
 const TXT = ['#fff', '#15181b', '#15181b', '#fff', '#15181b', '#fff', '#fff', '#fff'];
+// Couleur d'un projet, et couleur de texte qui va dessus.
 const col = p => PAL[((p.color % 8) + 8) % 8], txt = p => TXT[((p.color % 8) + 8) % 8];
+// Couleur éclaircie vers le fond de l'apparence (k = 1 : couleur pleine, 0 : fond).
 const mix = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * k + parseInt(K.paper.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, '0')).join('');
+// Mélange de deux couleurs (k : part de la première).
 const blend = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * k + parseInt(b.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, '0')).join('');
+// Noms des mois (courts, longs) et des jours, pour l'affichage des dates.
 const MS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], ML = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'], DL = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'], D1 = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+// Date lisible : « 12 janv. 2027 » ; o = 'l' ajoute le jour, o = 's' retire l'année.
 const fmt = (d, o) => { const p = E.parts(d); return (o === 'l' ? DL[E.dow(d)] + ' ' : '') + (p.d === 1 ? '1er' : p.d) + ' ' + MS[p.m] + (o === 's' ? '' : ' ' + p.y); };
+// Date au format JJ/MM/AAAA.
 const num = d => { const p = E.parts(d); return String(p.d).padStart(2, '0') + '/' + String(p.m + 1).padStart(2, '0') + '/' + p.y; };
+// Pluriel simple (« 3 activités ») ; wd : durée en jours ouvrés.
 const pl = (n, w) => n + ' ' + w + (n > 1 ? 's' : ''), wd = n => n + (n > 1 ? ' jours ouvrés' : ' jour ouvré');
+// Hauteur d'une ligne du planning (RH) et de l'échelle des dates (SC), en pixels.
 const RH = 34, SC = 44;
+// Largeur d'un texte à l'écran, mesurée une fois puis gardée en mémoire (placement des noms).
 const meas = (() => { let c; const m = new Map(); return s => { let w = m.get(s); if (w == null) { c = c || Object.assign(document.createElement('canvas').getContext('2d'), {}); c.font = '12px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif'; m.set(s, w = c.measureText(s).width); } return w; }; })();
 
 /* ---------- apparences ----------
    K : couleurs en cours. Le dessin du planning les lit directement ; la feuille de style les reçoit en variables. */
 const BASE = { ink: '#15181b', soft: '#555d66', faint: '#8a939c', chrome: '#e9ecef', line: '#d5dade', hair: '#e9ecef', paper: '#ffffff', rail: '#15181b', railoff: '#23282d', railnow: '#ffffff', accent: '#1d5fc4', acbg: '#e4edfb', onacc: '#ffffff', bad: '#d3202e', badbg: '#fdecee', rowh: '#f6f8f9', proj: '#f1f3f5', sub: '#fafbfb', ctl: '#b3bbc2', mark: '#15181b', onbg: '#15181b', onfg: '#ffffff', tick: '#bac2c8', off: '#f1f3f5', side: '#e9ecef', sideink: '#15181b', sidesoft: '#555d66', sidehov: '#dde1e5', sideon: '#ffffff', sideacc: '#1d5fc4', crit: '#c2560a', lv: '#5b86b8', mil: '#0a7d70', tint: .2 };
+// Apparences (skins) : couleurs de l'interface et du dessin.
 const SKINS = {
   clair: { name: 'Clair', ...BASE },
   sombre: { name: 'Sombre', ...BASE, dark: true, ink: '#eceef0', soft: '#adb5bd', faint: '#808a94', chrome: '#2a2f34', line: '#3d444b', hair: '#2a2f34', paper: '#1b1f23', rail: '#08090a', railoff: '#181b1e', accent: '#7fb2ff', acbg: '#22364f', onacc: '#0a1c33', bad: '#ff6f7c', badbg: '#40212a', rowh: '#23282c', proj: '#272c31', sub: '#1f2327', ctl: '#6c757e', mark: '#dfe3e7', onbg: '#5b6772', tick: '#525a62', off: '#131619', side: '#131619', sideink: '#eceef0', sidesoft: '#adb5bd', sidehov: '#21262a', sideon: '#2e343a', sideacc: '#7fb2ff', crit: '#ffb454', lv: '#8fb4dd', mil: '#4fd1c1', tint: .42 },
@@ -27,31 +59,43 @@ const SKINS = {
   sable: { name: 'Sable', ...BASE, ink: '#33291c', soft: '#6f604b', faint: '#a09078', chrome: '#efe7d8', line: '#dfd3be', hair: '#efe8da', paper: '#fffdf8', rail: '#43372a', railoff: '#382d22', railnow: '#f0c987', accent: '#8a4b0f', acbg: '#f8ead3', rowh: '#faf5ea', proj: '#f6efe1', sub: '#fdf9f0', ctl: '#c5b59b', mark: '#43372a', onbg: '#43372a', tick: '#cbbb9f', off: '#f6f0e4', side: '#efe7d8', sideink: '#33291c', sidesoft: '#6f604b', sidehov: '#e4d9c4', sideon: '#fffdf8', sideacc: '#8a4b0f', crit: '#0f766e', lv: '#a87b36', mil: '#6a3fa0' },
   contraste: { name: 'Contraste élevé', ...BASE, ink: '#000000', soft: '#262626', faint: '#595959', chrome: '#ececec', line: '#767676', hair: '#b0b0b0', rail: '#000000', railoff: '#2b2b2b', railnow: '#ffe14a', accent: '#0033a8', acbg: '#fff1a6', bad: '#b00014', badbg: '#ffe3e6', rowh: '#f0f0f0', proj: '#e4e4e4', sub: '#ffffff', ctl: '#000000', mark: '#000000', onbg: '#000000', tick: '#000000', off: '#dedede', side: '#ffffff', sideink: '#000000', sidesoft: '#262626', sidehov: '#e0e0e0', sideon: '#fff1a6', sideacc: '#0033a8', crit: '#8a00c2', lv: '#33639c', mil: '#00695c', tint: .25 }
 };
+// Apparence en cours (K) ; darkOS suit le mode sombre de Windows pour l'apparence « Automatique ».
 let K = SKINS.clair; const darkOS = window.matchMedia('(prefers-color-scheme: dark)');
+// Apparence choisie, ou celle qui suit Windows.
 const skinOf = id => SKINS[id] || (id === 'auto' && darkOS.matches ? SKINS.sombre : SKINS.clair);
 /* Teinte d'une ligne selon son niveau (0 : le plus haut, sans teinte). Même règle dans toutes les apparences et dans les exports */
 const LVK = [0, .08, .135, .19, .245], lvl = n => n > 0 ? mix(K.lv, LVK[Math.min(n, 4)]) : K.paper;
 /* Crochet d'une macro-activité : de plus en plus clair en descendant */
 const MACK = [.8, .66, .54, .44], macol = (p, n) => mix(col(p), MACK[Math.min(n, 3)]);
+// Applique l'apparence : variables CSS de l'interface (--ink, --paper, --lv1…).
 function applySkin() { K = skinOf(ui.prefs.skin); const s = document.documentElement.style; for (let n = 1; n < 5; n++) s.setProperty('--lv' + n, lvl(n)); s.setProperty('--proj2', mix(K.proj, .5)); for (const k in K) if (typeof K[k] === 'string' && k !== 'name') s.setProperty('--' + k, K[k]); s.colorScheme = K.dark ? 'dark' : 'light'; }
 darkOS.addEventListener('change', () => { applySkin(); paint(); });
 
 /* ---------- état ---------- */
 let rep = new S.Replica('demo'), share = null, me = '';
+// État de l'interface : écran, vue, sélection, zoom, replis, dialogues ouverts, préférences… Tout l'affichage en découle ; paint() redessine.
 const ui = { screen: 'boot', view: 'moyen', sel: null, px: 14, folds: new Set(), foldConf: new Set(), confKeep: new Set(), multi: new Set(), pick: new Set(), det: new Set(), full: true, chain: { top: false, sub: true }, fresh: new Set(), fixS: null, menu: null, dlg: null, toast: null, tip: null, preview: null, drag: null, status: 'demo', r0: null, prefs: { skin: 'clair', hide: false, links: true, start: 'moyen', crit: [], critAll: false, size: {}, exp: null, mil: { in: true, out: true } }, sim: null };
+// Le planning contient-il des réservations à confirmer ?
 const hasProv = d => d.projects.some(p => p.tasks.some(t => t.prov && t.moyen && t.dur));
 /* Pages à part, à la place du planning (ui.page) : « jal » les jalons, « todo » ce qui est à faire, « rev » la revue et son reporting. Choisir une vue les ferme. */
 { let v = ui.view, pg = ''; Object.defineProperties(ui, { view: { get: () => v, set: x => { v = x; pg = ''; }, enumerable: true }, page: { get: () => pg, set: x => { pg = x; } }, jal: { get: () => pg === 'jal', set: x => { pg = x ? 'jal' : ''; } } }); }
 /* Jalons affichés dans les vues : d'entrée, de sortie, ou aucun */
 const milOn = t => t.dur > 0 || !!ui.prefs.mil[E.milKind(t)], MIL = { in: 'Jalon d’entrée', out: 'Jalon de sortie' };
+// Rend visible le type de jalon d'une activité s'il était masqué dans les préférences.
 const showMil = t => { if (t && !milOn(t)) { ui.prefs = { ...ui.prefs, mil: { ...ui.prefs.mil, [E.milKind(t)]: true } }; S.idb.set('prefs', ui.prefs); } };
+// Ouvre la page des jalons.
 const openJal = () => { ui.sel = null; ui.multi.clear(); ui.jal = true; paint(); };
 /* Préférences d'affichage : propres à ce poste, jamais partagées */
 const setPref = (k, v) => { const left = k === 'hide' && scEl && ui.r ? ui.r.at(scEl.scrollLeft) : null; ui.prefs = { ...ui.prefs, [k]: v }; S.idb.set('prefs', ui.prefs); if (k === 'skin') applySkin(); if (left != null) { ui.r0 = null; ui.keep = { day: left, cx: 0 }; } paint(); };
+// Composant racine ; paint() redessine toute l'interface.
 let root; const paint = () => root && root.setState({});
+// Planning affiché : l'aperçu en cours (simulation, comparaison) ou le planning réel.
 const D = () => ui.preview || rep.doc;
+// Projet d'après son identifiant.
 const getP = (d, id) => d.projects.find(p => p.id === id);
+// Activité d'après son identifiant, avec son projet : { p, t }.
 const find = (d, id) => { for (const p of d.projects) for (const t of p.tasks) if (t.id === id) return { p, t }; return null; };
+// Message bref en bas de l'écran, effacé après 4 secondes.
 let tt; const toast = m => { ui.toast = m; clearTimeout(tt); tt = setTimeout(() => { ui.toast = null; paint(); }, 4200); paint(); };
 /* En simulation, rep est une copie : rien ne part vers le dossier partagé. */
 const live = () => share && !ui.sim;
@@ -61,16 +105,20 @@ function actAsk(fn, after) {
   if (A) { const b = new Map(E.all(B).tasks.map(t => [t.id, t.start])), o = new Map(E.all(rep.doc).tasks.map(t => [t.id, t.start])); for (const p of A.projects) for (const t of p.tasks) { if (b.get(t.id) !== t.start && !isMacro(p, t)) list.push({ p, t, from: b.get(t.id) }); if (!t.dur && o.get(t.id) !== t.start && b.get(t.id) === t.start) mils.push({ p, t, from: o.get(t.id) }); } }
   if (!list.length) { act(fn); if (after) after(); return; } list.sort((x, y) => x.from < y.from ? -1 : 1); ui.imp = { fn, after, list, mils }; ui.dlg = 'imp'; paint();
 }
+// Applique une modification au planning (fn reçoit une copie à modifier), la partage, puis redessine. C'est le seul chemin pour modifier le planning.
 function act(fn, tag, hold) { const ok = rep.commit(fn, tag, hold); if (ok && live()) share.touched(); cleanSel(); paint(); return ok; }
 /* Projets et macros repliés : la vue des conflits a ses propres replis, non enregistrés */
 Object.defineProperty(ui, 'collapsed', { get: () => ui.view === 'conf' ? ui.foldConf : ui.folds, set: v => { ui[ui.view === 'conf' ? 'foldConf' : 'folds'] = v; } });
+// Après une modification : retire de la sélection et des projets cochés ce qui n'existe plus.
 function cleanSel() { if (ui.sel && !find(rep.doc, ui.sel.id)) ui.sel = null; if (ui.view === 'some') { for (const id of ui.pick) if (!getP(rep.doc, id)) ui.pick.delete(id); if (!ui.pick.size) ui.view = 'all'; } else if (ui.view !== 'moyen' && ui.view !== 'all' && ui.view !== 'conf' && !getP(rep.doc, ui.view)) ui.view = 'all'; }
 /* Projets affichés : un seul, plusieurs cochés (« some »), ou tous */
 const isList = () => ui.view === 'all' || ui.view === 'conf' || ui.view === 'some' || rep.doc.projects.some(p => p.parent && p.parent === ui.view);      // un projet avec ses sous-projets s'affiche comme une liste
+// Projets affichés selon la vue : ceux des conflits, ceux cochés, un projet et ses sous-projets, ou tous.
 const shown = d => ui.view === 'conf' ? (x => d.projects.filter(p => x.has(p.id)))(confSet().ps) : ui.view === 'some' ? d.projects.filter(p => ui.pick.has(p.id)) : getP(d, ui.view) ? E.fam(d, getP(d, ui.view)) : d.projects;
 /* Vue des conflits : activités en conflit (hot), et leur contexte : macro-activités, activités liées, projets (all, ps).
    Une activité réglée reste affichée (confKeep) jusqu'à ce qu'on la retire, pour ne pas perdre le fil. */
 let confDoc = null, confVal = null;
+// Contenu de la vue des conflits (gardé en mémoire tant que le planning ne change pas).
 function confSet() {
   const d = rep.doc; if (confDoc === d && confVal.keep === ui.confKeep && confVal.n === ui.confKeep.size) return confVal; const cal = E.calendar(d.settings), bad = new Set(E.conflicts(cal, d).flatMap(c => c.b ? [c.a.t.id, c.b.t.id] : [c.a.t.id])); bad.forEach(id => ui.confKeep.add(id));
   const own = new Map(d.projects.flatMap(p => p.tasks.map(t => [t.id, { p, t }]))), hot = new Set([...ui.confKeep].filter(id => own.has(id))), all = new Set(), ps = new Set(), out = new Map(); for (const { t } of own.values()) for (const l of t.preds) { if (!out.has(l.id)) out.set(l.id, []); out.get(l.id).push(t.id); }
@@ -78,19 +126,26 @@ function confSet() {
   for (const id of hot) { const x = own.get(id); put(id); for (const u of [x.t, ...ixOf(x.p).ups(x.t)]) { u.preds.forEach(l => put(l.id)); (out.get(u.id) || []).forEach(put); } }
   confDoc = d; return confVal = { bad, hot, all, ps, keep: ui.confKeep, n: ui.confKeep.size, done: [...hot].filter(id => !bad.has(id)).length };
 }
+// Ouvre la vue des conflits, sur le premier conflit à venir.
 function openConf() {
   const d = rep.doc, cal = E.calendar(d.settings), l = E.conflicts(cal, d), c = l.find(x => x.end >= E.today()) || l[0]; ui.confKeep = new Set(); ui.foldConf = new Set(); ui.view = 'conf'; ui.page = ''; ui.sel = null; ui.addTo = null; if (c) ui.scrollDay = Math.min(E.S(c.a.t), c.b ? E.S(c.b.t) : Infinity); paint();
 }
+// Sous-projet affiché sous son projet ?
 const isSub = (d, p) => !!p.parent && shown(d).some(q => q.id === p.parent);      // sous-projet affiché sous son projet
+// Coche ou décoche un projet (avec ses sous-projets) dans la liste des projets affichés.
 function togglePick(id) {
   const d = rep.doc, ids = p => E.fam(d, p).map(q => q.id), s = new Set(ui.view === 'some' ? ui.pick : getP(d, ui.view) ? ids(getP(d, ui.view)) : []), on = s.has(id); ids(getP(d, id)).forEach(x => on ? s.delete(x) : s.add(x));
   ui.pick = s; ui.view = s.size ? 'some' : 'all'; if (ui.sel) { const f = find(rep.doc, ui.sel.id); if (!f || !shown(rep.doc).includes(f.p)) ui.sel = null; } paint();
 }
+// Annuler ou rétablir (k : 'undo' ou 'redo'), avec un message si un collègue a modifié l'élément entre-temps.
 function hist(k) { ui.fixS = ui.tick = null; const r = rep[k](); if (r && live()) share.touched(); if (r === 'other') toast('Un collègue a modifié cet élément depuis : sa version est conservée.'); cleanSel(); paint(); }
+// Modifie une activité d'après son identifiant ; onTaskAsk demande d'abord quoi faire si un jalon repousse d'autres activités.
 const onTask = (id, f, tag) => act(d => { const x = find(d, id); if (!x) return false; return f(x.t, x.p, d); }, tag), onTaskAsk = (id, f, after) => actAsk(d => { const x = find(d, id); if (!x) return false; return f(x.t, x.p, d); }, after);
+// Sélectionne une activité (link : lien choisi), ou rien.
 const select = (id, link) => { if (ui.fixS !== id) ui.fixS = null; ui.sel = id ? { id, link } : null; ui.multi.clear(); paint(); };
 /* Sélection multiple : les activités choisies, dans l'ordre du planning (vide s'il n'y en a pas plusieurs) */
 function multi() { if (!ui.sel || ui.view === 'moyen' || ui.multi.size < 2 || !ui.multi.has(ui.sel.id)) return []; const l = D().projects.flatMap(p => p.tasks).filter(t => ui.multi.has(t.id)).map(t => t.id); return l.length > 1 ? l : []; }
+// Ajoute une activité à la sélection multiple (Ctrl), ou toute une plage (Maj).
 function selectMore(id, range) {
   if (document.activeElement) document.activeElement.blur(); const m = new Set(multi()); if (!m.size && ui.sel) m.add(ui.sel.id);
   if (range && ui.sel) { const r = rowsOf(D()).filter(q => q.t).map(q => q.t.id), from = ui.anchor && r.includes(ui.anchor) && m.has(ui.anchor) ? ui.anchor : ui.sel.id, i = r.indexOf(from), j = r.indexOf(id); if (i < 0 || j < 0) return select(id); ui.anchor = from; m.clear(); r.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => m.add(x)); }
@@ -102,8 +157,11 @@ function selectMore(id, range) {
 const IcoPic = ({ s = 16, c = 'currentColor' }) => html`<svg width=${s} height=${s} viewBox="0 0 16 16" fill="none" stroke=${c} stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.4" cy="6" r="1.2"/><path d="M2 12l3.8-3.6 2.4 2.1 2.8-3 3.2 3.3"/></svg>`;
 /* Vignette d'un projet : sa photo cerclée de sa couleur, ou à défaut la pastille de couleur */
 const Pic = ({ p, s = 22, style }) => p.photo ? html`<img class="pic" src=${p.photo} alt="" width=${s} height=${s} style=${{ borderColor: col(p), ...style }}/>` : html`<span class="chip" style=${{ background: col(p), ...style }}/>`;
+// Objet qui porte la photo : le moyen ou un projet.
 const photoOf = (d, t) => t === 'moyen' ? d.resource : getP(d, t);
+// Change la photo du moyen ou d'un projet.
 const setPhoto = (t, v) => act(d => { const o = photoOf(d, t); if (!o) return false; o.photo = v; });
+// Choisit une photo sur le PC, puis ouvre le recadrage.
 function pickPhoto(target) {
   const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.id = 'photofile'; i.hidden = true; document.body.append(i);
   i.oncancel = () => i.remove();
@@ -129,9 +187,11 @@ function pickLogo() {
     im.onerror = () => { URL.revokeObjectURL(u); toast('Cette image ne peut pas être lue. Choisissez un fichier PNG, JPG, SVG ou WebP.'); }; im.src = u;
   }; i.click();
 }
+// Couleur foncée ? (luminance perçue)
 const isDark = hex => parseInt(hex.slice(1, 3), 16) * .3 + parseInt(hex.slice(3, 5), 16) * .59 + parseInt(hex.slice(5, 7), 16) * .11 < 110;
 /* En-tête : sur fond sombre, le logo reçoit un fond blanc pour rester lisible */
 const Brand = ({ d }) => { const { logo, brand } = d.resource; const p = { title: 'Revenir à l’accueil', 'aria-label': 'Revenir à l’accueil', onClick: goHome }; return logo ? html`<button ...${p} class=${'brand own' + (brand ? '' : ' solo')}><img src=${logo} alt="Logo" class=${isDark(K.side) ? 'plate' : ''}/>${brand && html`<span>PlanWil</span>`}</button>` : html`<button ...${p} class="brand"><${Logo} dark=${isDark(K.side)}/></button>`; };
+// Dialogue de recadrage d'une photo : glisser pour déplacer, molette pour zoomer, enregistrée en 160 × 160.
 function CropDialog() {
   const { im, u, w, h, target } = ui.crop, B = 240, OUT = 160, ref = useRef(), cover = B / Math.min(w, h), min = Math.min(w, h) / Math.max(w, h);
   const [z, setZ] = useState(1), [o, setO] = useState({ x: 0, y: 0 }); useEffect(() => { ref.current.showModal(); return () => URL.revokeObjectURL(u); }, []);
@@ -151,10 +211,14 @@ function CropDialog() {
 /* ---------- actions ---------- */
 /* Nom d'une activité vue depuis un projet : le projet est précisé s'il est différent */
 const nameIn = (d, id, p) => { const x = find(d, id); return x ? `« ${x.t.name || 'Sans nom'} »` + (x.p.id !== p.id ? ` (${x.p.name})` : '') : '« ? »'; };
+// L'activité est-elle une macro-activité (a-t-elle des sous-activités) ?
 const isMacro = (p, t) => p.tasks.some(x => x.parent === t.id);
 const ixMemo = new WeakMap(), ixOf = p => { let x = ixMemo.get(p); if (!x) ixMemo.set(p, x = E.index(p)); return x; };      // pour le dessin : les projets affichés ne sont jamais modifiés sur place
+// Message : l'activité ne peut pas aller plus tôt, à cause d'un lien.
 const held = (y, by, txt) => toast(`« ${y.t.name || 'Activité'} » est retenue par ${by ? `son lien avec ${nameIn(rep.doc, by.id, y.p)}` : 'un lien'} : ${txt}`);
+// Message si la date saisie n'est pas valide.
 const badDay = day => { if (day != null) return false; toast('Cette date n’est pas valide.'); return true; };
+// Change le début d'une activité ; une macro déplace tout son contenu ; un lien peut l'empêcher d'aller plus tôt.
 function setStart(id, day) {
   if (badDay(day)) return;
   ui.reveal = id; const x = find(rep.doc, id); if (!x) return; ui.fresh.delete(id); const cal = E.calendar(rep.doc.settings), want = cal.next(day);
@@ -179,9 +243,11 @@ function setEnd(id, day) {
   };
   if (isMacro(x.p, x.t)) actAsk(d => nudge(d, id, E.shift(cal, E.E(cal, x.t), want)), after); else onTaskAsk(id, t => { t.start = E.toISO(ns); }, after);
 }
+// Change la durée d'une activité.
 const setDur = (id, v) => { ui.fixS = null; onTaskAsk(id, t => { t.dur = v; }, () => { const x = find(rep.doc, id); if (x) showMil(x.t); paint(); }); };
 /* « Liée à la précédente » : décochée au plus haut niveau, cochée pour les sous-activités, jusqu'à ce qu'on la change */
 const chainOf = parent => ui.chain[parent ? 'sub' : 'top'], setChain = (parent, v) => { ui.chain[parent ? 'sub' : 'top'] = v; };
+// Dernière activité affichée d'un projet.
 const lastRow = pid => { const l = rowsOf(D()).filter(q => q.t && !q.lane && q.p.id === pid); return l.length ? l[l.length - 1].t : null; };
 /* Cocher la case, sans nom en cours de saisie, lie l'activité choisie (ou la dernière) à celle du dessus. La décocher aussitôt retire ce lien. */
 function tickChain(pid, parent, v, typing) {
@@ -195,6 +261,7 @@ function tickChain(pid, parent, v, typing) {
   onTask(t.id, x => { x.preds.push({ id: u.id, type: 'FS', lag }); if (!keep) x.start = E.toISO(first); }); ui.tick = { id: t.id, from: u.id, start: mac ? null : t.start };
   if (!ui.prefs.links) setPref('links', true); ui.reveal = t.id; toast(`${n} vient après « ${u.name || 'Activité'} ».${lag ? ` Ses dates ne changent pas : délai de ${lag} ${lag < -1 ? 'jours' : 'jour'}.` : ''}`);
 }
+// Ajoute une activité à un projet, à la suite (ou dans une macro), éventuellement d'après un modèle de la base.
 function addTask(pid, name, model, parent) {
   const id = E.uid(); act(d => {
     const p = getP(d, pid), cal = E.calendar(d.settings), m = parent && p.tasks.find(t => t.id === parent), sib = p.tasks.filter(t => m ? t.parent === parent : !t.parent), last = sib[sib.length - 1];
@@ -203,12 +270,15 @@ function addTask(pid, name, model, parent) {
     p.tasks.push(n);
   }); showMil(find(rep.doc, id).t); ui.fresh.add(id); ui.fixS = ui.tick = null; ui.sel = { id }; ui.reveal = id; paint();
 }
+// Supprime une activité ; keep garde ses sous-activités (elles remontent d'un niveau).
 function delTask(id, keep) {
   const x = find(rep.doc, id); if (!x) return; const k = E.desc(x.p, id).length, n = x.t.name || 'Activité';
   onTask(id, (t, p) => { const out = new Set([id]); if (keep) E.kids(p, id).forEach(c => { c.parent = t.parent; }); else E.desc(p, id).forEach(c => out.add(c.id)); p.tasks = p.tasks.filter(q => !out.has(q.id)); p.tasks.forEach(q => { q.preds = q.preds.filter(l => !out.has(l.id)); }); });
   toast(keep ? `« ${n} » retirée, ses sous-activités sont conservées. Ctrl+Z pour annuler.` : `« ${n} »${k ? ` et ${k > 1 ? `ses ${k} sous-activités` : 'sa sous-activité'}` : ''} supprimée${k ? 's' : ''}. Ctrl+Z pour annuler.`);
 }
+// Choisit le texte au singulier ou au pluriel selon la longueur de la liste.
 const nth = (l, one, many) => l.length > 1 ? many : one;
+// Messages de refus : trop de niveaux, boucle de liens.
 const TOP = `Impossible : il y a ${E.MAXL} niveaux au maximum.`, LOOP = 'Impossible : les liens formeraient une boucle. Retirez d’abord le lien qui passe par une autre activité.';
 /* Place disponible : une activité et tout ce qu'elle contient tiennent-ils dans cette macro ? */
 const fits = (p, id, par) => (par ? E.level(p, p.tasks.find(t => t.id === par)) : 0) + E.height(p, id) <= E.MAXL;
@@ -236,6 +306,7 @@ function reparent(to) {
 function setParent(id, parent) { const x = find(rep.doc, id); if (x && x.t.parent !== (parent || '')) reparent(new Map([[id, parent || '']])); }
 /* Activité du même niveau, juste au-dessus */
 const above = (p, t, skip) => { for (let i = p.tasks.indexOf(t) - 1; i >= 0; i--) if (p.tasks[i].parent === t.parent && !(skip && skip.has(p.tasks[i].id))) return p.tasks[i]; return null; };
+// Range les activités choisies dans l'activité du dessus (un niveau plus bas).
 function indent(ids) {
   ids = [].concat(ids); const skip = new Set(), to = new Map();
   for (const x of topOf(ids)) { const u = above(x.p, x.t, skip); if (u) { to.set(x.t.id, u.id); skip.add(x.t.id); } else if (!isMacro(x.p, x.t)) skip.add(x.t.id); }
@@ -260,28 +331,43 @@ function moveToProject(ids, pid) {
   if (ui.view !== 'moyen' && !shown(rep.doc).some(p => p.id === pid)) { ui.sel = null; ui.multi.clear(); } else ui.reveal = xs[0].t.id;
   toast(`${n > 1 ? `${n} activités déplacées` : `« ${xs[0].t.name || 'Activité'} » déplacée`} vers « ${to.name} ». Ctrl+Z pour annuler.`);
 }
+// Menu « Déplacer vers un projet » pour la sélection.
 const MoveTo = ({ ids }) => { const d = rep.doc, src = new Set(ids.map(id => find(d, id)).filter(Boolean).map(x => x.p.id)), l = d.projects.filter(p => src.size > 1 || !src.has(p.id)); return l.length > 0 && html`<label>Changer de projet<select value="" aria-label="Changer de projet" onChange=${e => { const v = e.target.value; e.target.value = ''; if (v) moveToProject(ids, v); }}><option value="">Choisir un projet…</option>${l.map(p => html`<option key=${p.id} value=${p.id}>${(p.parent ? '\u00a0\u00a0\u00a0' : '') + p.name}</option>`)}</select></label>`; };
+// Décale de n jours ouvrés les activités choisies et ce qu'elles contiennent.
 function nudgeMany(d, ids, n) { ids.forEach(id => ui.fresh.delete(id)); const s = new Set(ids), cal = E.calendar(d.settings); d.projects.forEach(p => { const w = within(p, s); p.tasks.forEach(t => { if (w.has(t.id) && !isMacro(p, t)) t.start = E.toISO(cal.add(E.S(t), n)); }); }); }
+// Supprime les activités choisies et ce qu'elles contiennent.
 function delMany(ids) { const s = new Set(ids); let n = 0; act(d => d.projects.forEach(p => { const out = within(p, s); n += out.size; p.tasks = p.tasks.filter(t => !out.has(t.id)); p.tasks.forEach(t => { t.preds = t.preds.filter(l => !out.has(l.id)); }); })); select(null); toast(`${pl(n, 'activité')} supprimées. Ctrl+Z pour annuler.`); }
+// Coche ou décoche « Occupe le moyen » sur les activités choisies.
 const moyenMany = (ids, v) => { const s = new Set(ids); act(d => d.projects.forEach(p => { const w = within(p, s); p.tasks.forEach(t => { if (w.has(t.id) && t.dur && !isMacro(p, t)) t.moyen = v; }); })); };
 /* Réservation à confirmer : en pointillés, sans conflit ferme */
 const setProv = (ids, v) => { const s = new Set(ids); act(d => d.projects.forEach(p => { const w = within(p, s); p.tasks.forEach(t => { if (w.has(t.id) && t.dur && t.moyen && !isMacro(p, t)) { if (v) t.prov = true; else delete t.prov; } }); })); };
+// La sélection multiple si l'activité en fait partie, sinon l'activité seule.
 const orMulti = id => { const m = multi(); return m.includes(id) ? m : id; };
+// Change la configuration demandée par une activité (ou par toutes les activités d'une macro).
 const setConf = (id, v) => onTask(id, (t, p) => { const k = E.leaves(p, id); (k.length ? k.filter(c => c.dur && c.moyen && !c.cfrom) : [t]).forEach(c => { if (v) c.conf = v; else delete c.conf; }); });
+// Donne une configuration à tout un projet (vide : au choix par activité).
 const setProjConf = (pid, v) => { const n = (getP(rep.doc, pid) || { tasks: [] }).tasks.filter(t => t.moyen && t.dur && !t.cfrom && t.conf !== v).length; if (act(d => { const p = getP(d, pid); if (v) p.conf = v; else delete p.conf; }) && v) toast(`Toutes les activités de ce projet qui occupent ${rep.doc.resource.name} sont en configuration ${confN(v)}${n ? ` (${pl(n, 'activité')} modifiée${n > 1 ? 's' : ''})` : ''}. Les nouvelles le seront aussi.`); };
+// Nom d'une configuration ; hasConfs : le moyen a-t-il des configurations ?
 const confN = id => E.confName(rep.doc, id), hasConfs = () => (rep.doc.resource.confs || []).length > 0;
 /* Texte d'un conflit de changement de configuration */
 const chgTxt = c => c.kind === 'overlap' ? `${confN(c.from)} et ${confN(c.to)} le même jour : une seule configuration à la fois` : c.kind === 'wrong' ? `La tâche de changement part de ${confN(c.b.t.cfrom)}, mais ${rep.doc.resource.name} est alors en ${confN(c.from)}` : `Passage de ${confN(c.from)} à ${confN(c.to)} sans tâche de changement (${pl(c.need, 'jour')} prévu${c.need > 1 ? 's' : ''})`;
 /* Ajoute la tâche de changement qui manque, juste après la configuration précédente, dans le projet de l'activité qui suit. Le lien qui les unit repousse l'activité s'il le faut */
 function addChg(c) { let id; act(d => { const f = find(d, c.b.t.id); if (!f) return false; const cal = E.calendar(d.settings), x = E.chgTask(d, c.from, c.to, cal.next(c.a.end + 1), { parent: f.t.parent || '' }); id = x.id; f.p.tasks.splice(f.p.tasks.indexOf(f.t), 0, x); f.t.preds.push({ id: x.id, type: 'FS', lag: 0 }); }); if (id) { ui.sel = { id }; ui.reveal = id; paint(); toast('Tâche de changement ajoutée. L’activité suivante a été repoussée s’il le fallait : vérifiez qu’aucun autre conflit n’apparaît.'); } }
+// Couleurs des configurations, dans l'ordre de leur déclaration.
 const CONFC = ['#f2c14e', '#7cc6a6', '#c79ad6', '#f08a5d', '#8fb8e8', '#b5d36b', '#e8a0b4', '#6fc2c8', '#d6b48a', '#9e9ad6', '#e6d85c', '#b9b9b9'], confCol = id => CONFC[Math.max(0, (rep.doc.resource.confs || []).findIndex(c => c.id === id)) % CONFC.length];
 /* Responsables : noms déjà utilisés dans le planning, puis le vôtre */
 const whoList = (d = rep.doc) => [...new Set([...d.projects.flatMap(p => p.tasks.map(t => t.who)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'fr')), ...(me ? [me] : [])])];
+// Change le responsable des activités choisies.
 const setWho = (ids, v) => { const s = new Set(ids), w = String(v).replace(/\s+/g, ' ').trim().slice(0, 80); act(d => d.projects.forEach(p => p.tasks.forEach(t => { if (s.has(t.id)) { if (w) t.who = w; else delete t.who; } }))); };
+// Coche ou décoche « Occupe le moyen » (pour une macro : ses activités).
 const setMoyen = (id, v) => onTask(id, (t, p) => { const k = E.leaves(p, id); (k.length ? k.filter(c => c.dur) : [t]).forEach(c => { c.moyen = v; }); });
+// Ouvre la ligne d'ajout d'une activité dans un projet.
 const openAdd = id => { if (ui.view === 'conf') { const f = find(rep.doc, id); ui.view = f ? f.p.id : id; } ui.collapsed.delete(id); ui.addTo = id; paint(); };
+// Mémorise les replis sur ce poste (pas dans la vue des conflits).
 const saveFold = () => ui.view !== 'conf' && S.idb.set('collapsed', [...ui.collapsed].slice(-2000));
+// Replie ou déplie un projet ou une macro-activité.
 const fold = id => { ui.collapsed.has(id) ? ui.collapsed.delete(id) : ui.collapsed.add(id); saveFold(); paint(); };
+// Macro-activités des projets affichés.
 const macros = () => shown(rep.doc).flatMap(p => p.tasks.filter(t => isMacro(p, t)).map(t => t.id));
 /* Niveaux de hiérarchie affichés : 1 montre le plus haut, 2 ajoute le suivant, etc. ; 9 : tout.
    Dans une liste de projets, le niveau 1 est celui des projets. foldables : ce qui se replie, avec sa profondeur et ce qui le contient */
@@ -291,54 +377,72 @@ function foldables() {
     for (const t of p.tasks) { const u = ix.ups(t), at = b + u.length; deep = Math.max(deep, at); if (ix.ch.has(t.id)) out.push({ id: t.id, at, in: [...u.map(x => x.id), ...(list ? [p.id, ...(isSub(d, p) ? [p.parent] : [])] : [])] }); } }
   return { l: out, deep };
 }
+// Niveaux de hiérarchie proposés et niveau affiché.
 function levels() {
   if (ui.view === 'moyen') { const ms = D().projects.flatMap(laneMacros).map(t => t.id); return { ms, list: ms.length ? [[1, 'Macro-activités'], [9, 'Avec leur détail']] : [], now: ms.every(id => ui.det.has(id)) ? 9 : ms.every(id => !ui.det.has(id)) ? 1 : 0 }; }
   const { l, deep } = foldables(), shut = new Set(l.filter(x => ui.collapsed.has(x.id)).map(x => x.id)), vis = l.filter(x => !x.in.some(i => shut.has(i))), what = (n) => isList() ? n === 1 ? 'projets seulement' : `projets et ${pl(n - 1, 'niveau').replace('niveaus', 'niveaux')} en dessous` : n === 1 ? 'activités et macro-activités' : `${n} niveaux d’activités`;
   const list = deep ? [...Array.from({ length: deep }, (_, i) => [i + 1, what(i + 1)]), [9, 'tout déplié']] : []; let now = shut.size ? 0 : 9; for (let n = deep; n && now !== 9; n--) if (vis.every(x => shut.has(x.id) === x.at >= n - 1)) now = n; return { l, list, now };
 }
+// Affiche jusqu'au niveau n (9 : tout).
 function setLevel(n) {
   const { ms, l } = levels(); if (ms) { ms.forEach(id => n === 9 ? ui.det.add(id) : ui.det.delete(id)); return paint(); }
   l.forEach(x => x.at >= n - 1 ? ui.collapsed.add(x.id) : ui.collapsed.delete(x.id)); saveFold(); paint();
 }
+// Boutons des niveaux affichés (1, 2, 3… tout).
 const Levels = () => { const { list, now } = levels(); return list.length > 0 && html`<span class=${'lv' + (list.length > 4 ? ' many' : '')} role="group" aria-label="Niveaux affichés">${list.map(([n, t]) => html`<button key=${n} class=${n === now ? 'on' : ''} aria-pressed=${n === now} title=${(n === 9 ? 'Tous les niveaux : ' : `Niveau ${n} : `) + t} aria-label=${n === 9 ? 'Tous les niveaux' : 'Niveau ' + n} onClick=${() => setLevel(n)}>${n === 9 ? 'Tous' : n}</button>`)}</span>`; };
 /* Sélectionne une activité ; si son projet n'est pas affiché, l'ajoute à côté de ceux qui le sont */
 function goSel(id) { const f = find(D(), id); if (f) showMil(f.t); if (f && (ui.page || (ui.view === 'conf' && !confSet().all.has(id)))) ui.view = f.p.id; if (f && ui.view !== 'moyen' && !shown(D()).includes(f.p)) { ui.pick = new Set([...shown(D()).map(p => p.id), f.p.id]); ui.view = 'some'; } if (f && ui.view !== 'moyen' && (ui.collapsed.has(f.p.id) || ui.collapsed.has(f.p.parent))) { ui.collapsed.delete(f.p.id); ui.collapsed.delete(f.p.parent); saveFold(); } ui.reveal = id; select(id); }
 /* Liens avec d'autres projets : ce que l'activité attend (in), et ce qui l'attend (out) */
 let extDoc = null, extMap = null;
+// Liens entre projets, par activité : ce qu'elle attend (in) et ce qui l'attend (out). Gardé en mémoire tant que le planning ne change pas.
 function extOf(d) {
   if (extDoc === d) return extMap; const own = new Map(d.projects.flatMap(p => p.tasks.map(t => [t.id, p]))), m = new Map(), add = (id, k, v) => { if (!m.has(id)) m.set(id, { in: [], out: [] }); m.get(id)[k].push({ id: v, p: own.get(v) }); };
   for (const p of d.projects) for (const t of p.tasks) for (const l of t.preds) if (own.get(l.id) !== p) { add(t.id, 'in', l.id); add(l.id, 'out', t.id); } extDoc = d; return extMap = m;
 }
+// Ajoute un lien entre deux activités, si cela ne crée pas de boucle.
 function addLink(from, to, type) {
   const a = find(rep.doc, from), b = find(rep.doc, to); if (!a || !b || from === to) return;
   if (b.t.preds.some(l => l.id === from)) return toast('Ces deux activités sont déjà liées.');
   if (E.wouldLoop(E.all(rep.doc), from, to)) return toast('Lien impossible : il formerait une boucle.');
   onTask(to, t => { t.preds.push({ id: from, type: type || 'FS', lag: 0 }); }); select(to, from);
 }
+// Retire un lien.
 const delLink = (to, from) => { onTask(to, t => { t.preds = t.preds.filter(l => l.id !== from); }); if (ui.sel) ui.sel.link = null; paint(); };
+// Ouvre le dialogue « Nouveau projet » (parent : pour un sous-projet).
 const addProject = parent => { if (document.activeElement) document.activeElement.blur(); ui.newIn = typeof parent === 'string' ? parent : ''; ui.dlg = 'new'; paint(); };
+// Duplique un projet, ses activités et leurs liens internes, avec de nouveaux identifiants.
 function dupProject(pid) {
   const nid = E.uid(); act(d => { const l = E.fam(d, getP(d, pid)), m = new Map([...l.map(p => [p.id, p.id === pid ? nid : E.uid()]), ...l.flatMap(p => p.tasks.map(t => [t.id, E.uid()]))]);
     const cs = l.map(p => { const c = structuredClone(p); c.id = m.get(p.id); c.parent = m.get(p.parent) || p.parent; delete c.ord; if (p.id === pid) { c.name += ' (copie)'; c.color = (p.color + 1) % 8; } c.tasks.forEach(t => { t.id = m.get(t.id); t.parent = m.get(t.parent) || ''; t.done = 0; delete t.pt; delete t.ign; t.preds = t.preds.filter(k => m.has(k.id)).map(k => ({ ...k, id: m.get(k.id) })); }); return c; }); d.projects.splice(d.projects.indexOf(l[l.length - 1]) + 1, 0, ...cs); }); ui.view = nid; paint();
 }
 /* Change de place avec le projet voisin de même niveau ; les sous-projets suivent */
 const mates = p => rep.doc.projects.filter(q => q.parent === p.parent);
+// Monte (k = -1) ou descend (k = 1) un projet parmi ceux de même niveau.
 function moveProject(pid, k) { const p0 = getP(rep.doc, pid), l = mates(p0), o = l[l.indexOf(p0) + k]; if (o) act(d => { const b = E.fam(d, getP(d, pid)), to = E.fam(d, getP(d, o.id)); d.projects = d.projects.filter(p => !b.includes(p)); d.projects.splice(d.projects.indexOf(k < 0 ? to[0] : to[to.length - 1]) + (k < 0 ? 0 : 1), 0, ...b); b.forEach(p => { delete p.ord; }); }); }
+// Range un projet sous un autre (parent), ou au premier niveau.
 function putProject(pid, parent) { act(d => { const p = getP(d, pid), old = getP(d, p.parent); p.parent = parent; delete p.ord; d.projects = d.projects.filter(q => q !== p); const a = getP(d, parent) || old, f = a ? E.fam(d, a) : []; d.projects.splice(a ? d.projects.indexOf(f[f.length - 1]) + 1 : d.projects.length, 0, p); }); ui.collapsed.delete(parent); toast(parent ? `« ${getP(rep.doc, pid).name} » est maintenant un sous-projet de « ${getP(rep.doc, parent).name} ».` : `« ${getP(rep.doc, pid).name} » est de nouveau un projet à part.`); }
+// Supprime un projet et ses sous-projets (annulable).
 function delProject(pid) { const p = getP(rep.doc, pid), n = E.subs(rep.doc, p).length; act(d => { d.projects = d.projects.filter(x => x.id !== pid && x.parent !== pid); }); toast(`${p.parent ? 'Sous-projet' : 'Projet'} « ${p.name} »${n ? ` et ${n > 1 ? `ses ${n} sous-projets supprimés` : 'son sous-projet supprimés'}` : ' supprimé'}. Ctrl+Z pour annuler.`); }
+// Décale une activité de n jours ouvrés ; chain : ses successeurs suivent.
 function nudge(d, id, n, chain) { const x = find(d, id), cal = E.calendar(d.settings); if (!x) return false; ui.fresh.delete(id); const ids = chain ? E.successors(E.all(d), id) : new Set(); ids.add(id); E.desc(x.p, id).forEach(c => ids.add(c.id)); d.projects.forEach(p => p.tasks.forEach(t => { if (ids.has(t.id) && !isMacro(p, t)) t.start = E.toISO(cal.add(E.S(t), n)); })); }
+// Duplique une activité et ce qu'elle contient, juste en dessous.
 const dupTask = id => { const nid = E.uid(); onTask(id, (t, p) => { const src = [t, ...E.desc(p, id)], m = new Map(src.map(c => [c.id, E.uid()])); m.set(id, nid); p.tasks.splice(p.tasks.indexOf(src[src.length - 1]) + 1, 0, ...src.map(s => { const c = structuredClone(s); c.id = m.get(s.id); c.parent = m.get(s.parent) || s.parent; c.preds.forEach(l => { l.id = m.get(l.id) || l.id; }); delete c.ord; delete c.pt; delete c.ign; c.done = 0; if (s === t) c.name += ' (copie)'; return c; })); }); goSel(nid); };
 
 /* ---------- simulation ---------- */
 function startSim() { if (ui.sim) return; ui.sim = { base: rep.doc, real: rep }; rep = rep.fork(); ui.sel = null; paint(); }
+// Changements faits depuis le début de la simulation.
 const simChanges = () => ui.sim ? rep.changesTo(ui.sim.base, rep.doc) : [];
+// Termine la simulation : appliquer (avec une sauvegarde avant) ou abandonner.
 async function endSim(apply) {
   const { base, real } = ui.sim, ch = simChanges(); ui.dlg = null;
   if (apply && ch.length && share) { try { await share.snapshot(); } catch (e) { console.warn('copie', e); if (!confirm('La copie de sécurité n’a pas pu être écrite dans le dossier partagé. Appliquer quand même ?')) return paint(); } }
   rep = real; ui.sim = null; cleanSel(); if (apply && ch.length) { if (rep.apply(ch, 'Simulation appliquée') && share) share.touched(); cleanSel(); toast(share ? 'Simulation appliquée pour tout le monde. Une copie d’avant est dans les sauvegardes, et Ctrl+Z annule.' : 'Simulation appliquée. Ctrl+Z annule.'); } else if (!apply) toast('Simulation abandonnée : le planning n’a pas changé.'); paint();
 }
+// Demande confirmation avant d'abandonner une simulation qui contient des changements.
 const askEndSim = apply => { if (!apply && simChanges().length && !confirm('Abandonner la simulation ? Ses changements seront perdus.')) return; endSim(apply); };
+// Bloque une action pendant une simulation, avec un message.
 const inSim = () => { if (ui.sim) toast('Terminez d’abord la simulation : appliquez-la ou abandonnez-la.'); return !!ui.sim; };
+// Lance l'aide à la planification (résolution des conflits) dans l'ordre de passage choisi, en regroupant ou non les configurations.
 function runResolve(order, group) {
   startSim(); let n = 0, k = 0; act(d => { const m = E.resolve(E.calendar(d.settings), d, { order, group }); n = m.length; k = m.added || 0; }); ui.dlg = 'cmp'; const left = E.conflicts(E.calendar(rep.doc.settings), rep.doc).length;
   toast(n || k ? `${pl(n, 'activité')} déplacée${n > 1 ? 's' : ''}${k ? `, ${pl(k, 'tâche')} de changement de configuration` : ''} dans la simulation.${left ? ` ${pl(left, 'conflit')} : activités déjà commencées ou passées, à régler à la main.` : ''}` : 'Aucun déplacement possible : les conflits restants concernent des activités déjà commencées ou passées.');
@@ -350,13 +454,17 @@ function createProject(name, m, start, parent = '') { let id; act(d => { const u
 const actTpls = () => rep.doc.templates.filter(m => m.kind === 'act');
 /* Tâches de changement de configuration : des modèles tenus à jour d'après le tableau des temps de changement */
 const chgTpls = () => { const d = rep.doc, cs = d.resource.confs || []; return cs.flatMap(a => cs.filter(b => b.id !== a.id && E.chgDays(d, a.id, b.id) > 0).map(b => ({ id: 'chg:' + a.id + '>' + b.id, chg: [a.id, b.id], kind: 'act', name: `Passage ${a.name} → ${b.name}`, tasks: [{ id: 'k0', name: `Passage ${a.name} → ${b.name}`, dur: E.chgDays(d, a.id, b.id), moyen: true, off: 0, parent: '', preds: [], notes: '' }] }))); };
+// Résumé d'un modèle : macro ou non, durée, occupation du moyen, texte affiché.
 const tplMeta = m => { const k = m.tasks.length - 1, n = E.tplDays(m); return { macro: k > 0, days: n, moyen: m.tasks.some(t => t.moyen && t.dur), text: k > 0 ? `${pl(k, 'sous-activité')} : ${m.tasks.slice(1, 5).map(t => t.name).join(', ')}${k > 4 ? '…' : ''}` : 'Activité simple' }; };
+// Enregistre une activité (et son contenu) comme modèle.
 function saveActTemplate(id) {
   const x = find(rep.doc, id); if (!x) return; const n = x.t.name.trim(); if (!n) return toast('Donnez d’abord un nom à cette activité.'); let up = false;
   act(d => { const f = find(d, id), old = d.templates.find(m => m.kind === 'act' && E.plain(m.name) === E.plain(n)); up = !!old; d.templates = d.templates.filter(m => m !== old).concat(E.toActTemplate(E.calendar(d.settings), f.p, f.t, old ? old.id : E.uid())); });
   toast(`Modèle « ${n} » ${up ? 'mis à jour' : 'enregistré'}. Retrouvez-le avec le bouton « Modèles », sous les activités d’un projet.`);
 }
+// Le modèle tient-il dans cette macro sans dépasser le nombre de niveaux maximal ?
 const tplFits = (pid, m, parent) => !parent || E.level(getP(rep.doc, pid), find(rep.doc, parent).t) + E.height(m, m.tasks[0].id) <= E.MAXL;
+// Ajoute des activités d'après un modèle, dans un projet ou une macro.
 function addFromTpl(pid, m, parent) {
   if (parent && !tplFits(pid, m, parent)) return toast(TOP); let id;
   act(d => {
@@ -365,32 +473,46 @@ function addFromTpl(pid, m, parent) {
     if (last && chainOf(q ? parent : '')) l[0].preds.push({ id: last.id, type: 'FS', lag: 0 }); if (m.chg) { l[0].cfrom = m.chg[0]; l[0].conf = m.chg[1]; } p.tasks.push(...l);
   }); if (!id) return; if (ui.view === 'moyen') ui.view = pid; ui.sel = { id }; ui.reveal = id; paint();
 }
+// Ouvre le dialogue des modèles pour un projet (et une macro).
 const openTpl = (pid, parent) => { ui.tplFor = { pid, parent: parent || '' }; ui.dlg = 'tpl'; paint(); };
+// Enregistre un projet comme modèle de projet (remplace celui du même nom).
 function saveTemplate(pid) { const p = getP(rep.doc, pid); if (!p.tasks.length) return toast('Ce projet n’a pas encore d’activité.'); let up = false; act(d => { const old = d.templates.find(m => !m.kind && E.plain(m.name) === E.plain(p.name)), m = E.toTemplate(E.calendar(d.settings), getP(d, pid), old ? old.id : E.uid()); up = !!old; d.templates = d.templates.filter(x => x !== old).concat(m); }); toast(`Modèle « ${p.name} » ${up ? 'mis à jour' : 'enregistré'}${E.subs(rep.doc, p).length ? ', sans ses sous-projets' : ''}. Il est proposé à la création d’un projet.`); }
+// Chemin critique gardé en mémoire par état du planning ; critLast sert pendant un aperçu.
 const critMemo = new WeakMap(); let critLast = new Map();
+// Le chemin critique est-il affiché pour ce projet ?
 const critOn = p => !!ui.prefs.critAll || ui.prefs.crit.includes(p.id);
+// Activités critiques d'un projet (null si l'option est coupée).
 const critOf = p => { if (!critOn(p)) return null; if (ui.preview) return critLast.get(p.id) || null; let m = critMemo.get(rep.doc); if (!m) critMemo.set(rep.doc, m = new Map()); if (!m.has(p.id)) m.set(p.id, E.critical(E.calendar(rep.doc.settings), getP(rep.doc, p.id) || p, rep.doc)); critLast = m; return m.get(p.id); };
+// Marge d'une activité, gardée en mémoire par état du planning.
 const slackMemo = new WeakMap(); const slackOf = (p, t) => { let m = slackMemo.get(rep.doc); if (!m) slackMemo.set(rep.doc, m = new Map()); const q = getP(rep.doc, p.id); if (!m.has(t.id) && q && q.tasks.some(x => x.id === t.id)) m.set(t.id, E.slack(E.calendar(rep.doc.settings), q, t.id, rep.doc)); return m.get(t.id) ?? 0; };
 
 /* ---------- fichiers ---------- */
 function dlFile(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
 /* Exports : dans le dossier de travail, sauf choix contraire (prefs.exTo = 'dl') ou sans dossier ouvert. Un fichier existant n'est jamais remplacé */
 const outDir = () => share && ui.prefs.exTo !== 'dl' ? share.dir : null;
+// Télécharge un fichier, ou l'écrit dans le dossier de travail (voir outDir).
 async function download(name, blob) {
   const m = /^(.*)(\.\w+)$/s.exec(name), dir = outDir(); name = m[1].replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').slice(0, 150).trim() + m[2]; if (!dir) return dlFile(name, blob);
   // « Ouvrir après l'export » (prefs.exOpen) : le navigateur ne peut pas ouvrir un fichier du dossier ; il en reçoit une copie, qu'Edge propose d'ouvrir
   try { const n = await S.writeNew(dir, name, blob), open = ui.prefs.exOpen && /\.(xlsx|pptx|ics)$/i.test(n); if (open) dlFile(n, blob); toast(`Enregistré dans le dossier « ${dir.name} » : ${n}${open ? '. Une copie s’ouvre depuis vos téléchargements.' : ''}`); } catch (e) { console.warn(e); dlFile(name, blob); toast(`Le dossier « ${dir.name} » n’est pas accessible : le fichier est dans vos téléchargements.`); }
 }
+// Indique où iront les fichiers exportés.
 const OutTo = () => share ? html`<p class="who outto">${outDir() ? `Les fichiers vont dans le dossier « ${share.dir.name} », visible par vos collègues.` : 'Les fichiers vont dans vos téléchargements.'} <button type="button" class="linkb inl" onClick=${() => setPref('exTo', outDir() ? 'dl' : 'dir')}>${outDir() ? 'Plutôt dans mes téléchargements' : `Plutôt dans le dossier « ${share.dir.name} »`}</button></p>${outDir() && html`<${OpenAfter}/>`}` : '';
+// Case « Ouvrir après l'export ».
 const OpenAfter = () => html`<${Check} on=${!!ui.prefs.exOpen} set=${v => setPref('exOpen', v)} help="Excel, PowerPoint et agenda. Une copie va aussi dans vos téléchargements">Ouvrir après l’export<//>`;
+// Nom de la vue, pour le titre des exports.
 const viewName = () => ui.view === 'moyen' ? rep.doc.resource.name : ui.view === 'all' ? 'Tous les projets' : ui.view === 'conf' ? 'Conflits' : getP(rep.doc, ui.view) ? getP(rep.doc, ui.view).name : (l => l.slice(0, 3).map(p => p.name).join(', ') + (l.length > 3 ? ` et ${pl(l.length - 3, 'autre')}` : ''))(shown(rep.doc));
+// Projets à exporter selon la vue.
 const viewProjects = () => ui.view === 'moyen' ? rep.doc.projects.filter(p => !ui.oneP || p.id === ui.oneP) : shown(rep.doc);
+// L'intervalle a–b recoupe-t-il la période d'export choisie ?
 const inSpan = (o, a, b) => { const s = expSpan(o); return (s.a == null || b >= s.a) && (s.b == null || a <= s.b); };
 /* Une cellule qui commence par = + - @ serait prise pour une formule par Excel : elle est neutralisée */
 const csvCell = s => { s = String(s).replace(/\r\n?/g, '\n'); if (/^\s*[=+\-@]/.test(s) || /^[\t\n]/.test(s)) s = "'" + s; return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+// En-têtes des colonnes du CSV et de l'Excel « liste ».
 const csvHead = name => ['Projet', 'Macro-activité', 'Activité', 'Début', 'Durée (jours ouvrés)', 'Fin', 'Occupe ' + name, 'Avancement (%)', 'Après', 'Notes', 'Responsable'];
 /* Lignes communes au CSV et à Excel. Dates en numéro de jour. Détail « Projets seulement » : une ligne par projet */
 const projPath = p => { const u = p.parent && getP(rep.doc, p.parent); return (u ? u.name + ' › ' : '') + p.name; }, famSpan = (cal, d, p) => spanOf(cal, E.fam(d, p)), famDone = (d, p) => Math.round(E.progress({ tasks: E.fam(d, p).flatMap(q => q.tasks) }));
+// Lignes du CSV et de l'Excel : une par activité (ou par projet), dans l'ordre du planning.
 const actRows = o => withView(o, () => {
   const cal = E.calendar(rep.doc.settings), L = [], m = ui.view === 'moyen';
   for (const p of viewProjects()) {
@@ -399,13 +521,19 @@ const actRows = o => withView(o, () => {
       L.push([projPath(p), u.length ? u.map(x => x.name).reverse().join(' › ') : mac ? t.name : '', t.name, E.S(t), t.dur, E.E(cal, t), occ ? (mac ? ix.leaves(t).filter(k => k.moyen).every(k => k.prov) : t.prov) ? 'à confirmer' : 'oui' : 'non', t.done, t.preds.map(l => { const x = find(rep.doc, l.id); return (x.p !== p ? x.p.name + ' : ' : '') + x.t.name; }).join(', '), t.notes, t.who || '']); }
   } return L;
 });
+// Lignes du CSV, dates au format JJ/MM/AAAA.
 const csvRows = o => actRows(o).map(r => r.map((v, i) => i === 3 || i === 5 ? num(v) : v));
+// Enregistre un CSV lisible par Excel (UTF-8 avec BOM, point-virgule).
 const csvSave = (name, L) => download(name + '.csv', new Blob(['\ufeff' + L.map(r => r.map(csvCell).join(';')).join('\r\n')], { type: 'text/csv' }));
+// Export CSV.
 const exportCSV = o => csvSave(expName(o), [csvHead(rep.doc.resource.name), ...csvRows(o)]);
+// Export agenda .ics des activités qui occupent le moyen.
 const exportICS = o => withView(o, () => { const m = ui.view === 'moyen', d = m ? rep.doc : { ...rep.doc, projects: viewProjects() }, ev = E.agenda(E.calendar(d.settings), d).filter(e => (m ? e.moyen : e.project) && inSpan(o, E.fromISO(e.start), E.fromISO(e.end) - 1)); download(expName(o) + '.ics', new Blob([E.ics(ev, expName(o), new Date())], { type: 'text/calendar' })); });
+// Télécharge une copie complète du planning (.json).
 const saveCopy = () => dlFile('PlanWil copie ' + E.toISO(E.today()) + '.json', new Blob([JSON.stringify(rep.doc, null, 1)], { type: 'application/json' }));
 /* Remplace le planning par une copie. Les réglages de sauvegarde automatique restent ceux du moment. */
 const useBackup = d => act(x => { x.resource = d.resource; x.settings = { ...d.settings, auto: x.settings.auto }; x.projects = d.projects; x.templates = d.templates.concat(x.templates.filter(m => !d.templates.some(y => y.id === m.id))); const k = new Set(x.library.map(E.libKey)); x.library.push(...d.library.filter(b => !k.has(E.libKey(b)))); });
+// Restaure le planning depuis une copie choisie sur le PC.
 function restoreFile() {
   if (inSim()) return;
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => {
@@ -414,7 +542,9 @@ function restoreFile() {
 }
 /* Dans un dossier partagé : la liste des copies ; sinon, un fichier de ce PC */
 const restore = () => { if (inSim()) return; if (!share) return restoreFile(); ui.dlg = 'bak'; paint(); };
+// Libellés des sortes de sauvegardes.
 const BKIND = { auto: 'Automatique', day: 'Du jour', simulation: 'Avant une simulation', reprise: 'Avant une copie depuis un autre moyen', 'mise-a-jour': 'Avant une mise à jour', rechargement: 'Avant un rechargement' };
+// Dialogue des sauvegardes : liste, restauration, copie, réglage des sauvegardes automatiques.
 function BackupDialog({ close }) {
   const [l, setL] = useState(null), [f, setF] = useState('auto'), [c, setC] = useState(null), [v, setV] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), on = useRef(true), auto = rep.doc.settings.auto, sh = share;
   const load = () => sh.backups().then(x => { if (on.current) { setL(x); if (!x.some(b => b.kind === 'auto') && x.length) setF('all'); } }, e => on.current && setErr(why(e))); useEffect(() => { load(); return () => { on.current = false; }; }, []);
@@ -432,23 +562,32 @@ function BackupDialog({ close }) {
 
 /* ---------- dossier partagé ---------- */
 const canShare = typeof window.showDirectoryPicker === 'function';
+// Message clair pour une erreur d'écriture (droits, disque plein, fichier verrouillé…).
 const why = e => e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? 'PlanWil n’a pas le droit d’écrire dans ce dossier. Vérifiez vos droits sur le partage, puis autorisez la modification.' : e.name === 'NotFoundError' ? 'Dossier introuvable : le partage réseau est-il accessible ?' : S.passing(e) ? 'Le dossier partagé est occupé ou répond mal pour le moment.' : e.message;
 /* Plannings déjà ouverts sur ce poste. Le navigateur ne donne pas le chemin complet d'un dossier :
    on retient donc aussi le nom du moyen et les projets, pour distinguer deux dossiers de même nom. */
 const recents = () => (ui.spaces || []).filter(s => !s.hidden).slice(0, 8);
+// Mémorise la liste des plannings récents sur ce poste.
 const saveSpaces = () => S.idb.set('spaces', ui.spaces);
+// Ajoute ou met à jour un planning dans la liste des récents.
 function remember(sp, r) {
   const title = r.doc.resource.name, photo = r.doc.resource.photo, projects = r.doc.projects.map(p => p.name); if (sp.title === title && sp.photo === photo && JSON.stringify(sp.projects) === JSON.stringify(projects)) return;
   sp.title = title; sp.photo = photo; sp.projects = projects; saveSpaces();
 }
+// Retire un planning de la liste des récents (masqué seulement : des modifications peuvent être en attente).
 const forget = sp => { sp.hidden = true; saveSpaces(); paint(); };      // masqué seulement : des modifications peuvent être en attente
+// Texte qui décrit un planning récent : dossier, projets, moyen.
 const spaceInfo = s => [`Dossier « ${s.handle.name} »`, s.projects && (s.projects.length ? s.projects.slice(0, 3).join(', ') + (s.projects.length > 3 ? ` et ${pl(s.projects.length - 3, 'autre')}` : '') : 'aucun projet')].filter(Boolean).join(' : ');
+// Mémorise le nom de l'utilisateur et les derniers noms utilisés sur ce poste.
 function saveUser() { if (!me) return; ui.users = [me, ...(ui.users || []).filter(u => u !== me)].slice(0, 8); S.idb.set('user', me); S.idb.set('users', ui.users); }
+// Rouvre la vue où l'on était la dernière fois dans ce planning.
 function openView(d) {
   const l = ui.prefs.start === 'last' && ui.space && ui.space.last; ui.view = !d.projects.length || ui.prefs.start === 'all' ? 'all' : 'moyen'; if (!l || !d.projects.length) return;
   if (l.view === 'some') { const p = l.pick.filter(id => getP(d, id)); if (p.length) { ui.pick = new Set(p); ui.view = 'some'; } } else if (l.view === 'all' || l.view === 'moyen' || getP(d, l.view)) ui.view = l.view;
 }
+// Mémorise la vue en cours pour ce planning.
 function rememberView() { if (!share || !ui.space || ui.screen !== 'app') return; const v = JSON.stringify([ui.view, ui.view === 'some' ? [...ui.pick] : []]); if (ui.space.lastKey === v) return; ui.space.lastKey = v; ui.space.last = { view: ui.view, pick: [...ui.pick] }; saveSpaces(); }
+// Ouvre un dossier partagé : autorisation, lecture des fichiers de tous les postes, puis affichage.
 async function connect(handle, pub) {
   if (inSim()) return;
   ui.err = null; ui.busy = true; paint();
@@ -473,6 +612,7 @@ async function connect(handle, pub) {
 }
 /* Ouvert depuis un lecteur réseau (file://serveur/…), Edge n'affiche pas sa demande d'accès à un dossier : la demande reste sans réponse */
 const NETPAGE = location.protocol === 'file:' && !!location.host, NETMSG = `PlanWil est ouvert depuis un lecteur réseau (${location.host}). Edge n’y affiche pas sa demande d’accès aux dossiers. Copiez PlanWil.html sur votre poste, par exemple sur le Bureau, et ouvrez cette copie. Vos plannings peuvent rester sur le réseau.`;
+// Demande au navigateur le droit d'écrire dans un dossier ; détecte le blocage d'une page ouverte depuis le réseau.
 async function askWrite(h) {
   if (!h.queryPermission || await h.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
   const t = setTimeout(() => { ui.err = NETPAGE ? NETMSG : 'Le navigateur attend votre accord pour ce dossier. Cherchez sa demande près de la barre d’adresse, ou rechargez la page.'; ui.busy = false; paint(); }, 6000);
@@ -480,8 +620,11 @@ async function askWrite(h) {
 }
 /* Personnes qui ont le planning ouvert en ce moment, sans doublon ; un autre de mes postes porte mon nom */
 const MOI = 'vous, sur un autre poste';
+// Noms des personnes présentes, sans doublon ; le mien est retiré.
 const hereNames = sh => { const o = new Map(); for (const q of sh.here || []) { const k = E.plain(q.user); if (!o.has(k)) o.set(k, q.user); } const moi = o.delete(E.plain(me)); return moi ? [...o.values(), MOI] : [...o.values()]; };
+// Liste en français : « A, B et C », limitée à n noms.
 const listFr = (l, n = 9) => { const a = l.length > n ? [...l.slice(0, n - 1), `${l.length - n + 1} autres`] : l; return a.length > 1 ? a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1] : a[0] || ''; };
+// Annonce qui a le planning ouvert en ce moment.
 function tellHere(sh) {
   if (!sh.here) return; const l = hereNames(sh), old = sh.told, n = l.filter(x => x !== MOI && !(old && old.includes(x))); sh.told = l; if (!n.length || ui.toast) return;
   toast(old ? `${listFr(n, 3)} ${n.length > 1 ? 'viennent' : 'vient'} d’ouvrir ce planning.` : `Planning aussi ouvert par ${listFr(n, 3)}. Vous pouvez le modifier en même temps.`);
@@ -493,7 +636,9 @@ async function goHome() {
   if (share) { const s = share; if (s.dirty) { ui.busy = true; paint(); await s.flush(); ui.busy = false; } const left = s.dirty; s.close(); if (share === s) share = null; if (left) toast('Le dossier ne répond pas : vos derniers changements sont gardés sur ce poste et partiront à la prochaine ouverture.'); }
   rep = new S.Replica('demo'); Object.assign(ui, { screen: 'welcome', view: 'moyen', sel: null, menu: null, dlg: null, tip: null, preview: null, addTo: null, space: null, status: 'demo', err: null, r0: null }); ui.multi.clear(); ui.pick.clear(); ui.spaces = await S.idb.get('spaces') || ui.spaces || []; paint(); pubRefresh();
 }
+// Mode essai, sans dossier : planning vide ou exemple, rien n'est enregistré.
 function demo(withSample) { rep = new S.Replica('demo'); rep.user = me || 'Vous'; share = null; ui.status = 'demo'; ui.screen = 'app'; if (withSample) { const s = E.sample(); rep.commit(d => { d.resource = s.resource; d.projects = s.projects; }); rep.undoStack = []; } ui.view = 'moyen'; ui.r0 = null; ui.scrollTo = true; paint(); }
+// Démarrage : préférences, nom, plannings récents, puis l'accueil.
 async function boot() { Object.assign(ui.prefs, await S.idb.get('prefs')); applySkin(); me = await S.idb.get('user') || ''; ui.collapsed = new Set(await S.idb.get('collapsed') || []); ui.users = await S.idb.get('users') || (me ? [me] : []); ui.spaces = await S.idb.get('spaces') || []; ui.screen = 'welcome'; checkAtStart(); ui.roots = await S.idb.get('racines') || []; pubRefresh();
   const s = ui.spaces[0]; if (s && me && s.handle.queryPermission) { try { if (await s.handle.queryPermission({ mode: 'readwrite' }) === 'granted') return connect(s.handle); } catch (e) { /* on affichera l'accueil */ } } paint(); }
 
@@ -501,15 +646,22 @@ async function boot() { Object.assign(ui.prefs, await S.idb.get('prefs')); apply
    ui.pubs : la liste posée à côté de PlanWil.html. Le navigateur exige que chacun désigne lui-même un dossier la première fois ;
    ensuite, un clic suffit. ui.roots : dossiers parents autorisés en une fois, avec leur chemin. */
 const pubRefresh = async () => { ui.pubs = await S.pubLoad(); paint(); };
+// Chemin Windows du dossier où se trouve PlanWil.html (vide hors d'un fichier).
 const herePath = () => { if (location.protocol !== 'file:') return ''; try { const p = decodeURIComponent(location.pathname).replace(/\/[^/]*$/, ''); return S.winPath(location.host ? '//' + location.host + p : p.replace(/^\//, '')) || ''; } catch (e) { return ''; } };
+// pubPath : chemin d'un dossier de travail partagé, vu d'ici ; lastName et dirName découpent un chemin Windows.
 const pubPath = e => S.seenFrom(e.path, e.base, herePath()), lastName = p => p.split('\\').pop(), dirName = p => p.slice(0, p.lastIndexOf('\\'));
+// Planning récent ou dossier autorisé qui correspond à un dossier de travail partagé.
 const pubSpace = e => (ui.spaces || []).find(s => s.pub === e.id && s.pubPath === e.path), pubRoot = e => (ui.roots || []).find(r => (S.under(pubPath(e), r.path) || []).length);
+// Ce dossier de travail partagé est-il déjà accessible ?
 const pubKnown = e => !!(pubSpace(e) || pubRoot(e));
+// Descend depuis un dossier autorisé jusqu'au dossier de travail partagé.
 async function pubDir(root, path) { const h = root.handle; if (!await askWrite(h)) throw Object.assign(new Error(), { name: 'NotAllowedError' }); let d = h; for (const n of S.under(path, root.path)) d = await d.getDirectoryHandle(n); return d; }
+// Ouvre un dossier de travail partagé par un collègue.
 async function openPub(e) {
   const sp = pubSpace(e), r = pubRoot(e); if (sp) return connect(sp.handle, e); if (!r) { ui.pubOpen = e; ui.dlg = 'join'; return paint(); }
   try { const d = await pubDir(r, pubPath(e)); if (!await S.hasPlan(d)) throw Object.assign(new Error(), { name: 'NotFoundError' }); return connect(d, e); } catch (x) { console.warn(x); if (x.name === 'NotAllowedError') { ui.err = why(x); return paint(); } ui.pubOpen = e; ui.dlg = 'join'; paint(); }
 }
+// Copie un texte dans le presse-papiers (sans passer par l'API du presse-papiers, refusée en file://).
 function copyText(t) { let ok = false; const f = e => { e.preventDefault(); e.stopImmediatePropagation(); e.clipboardData.setData('text/plain', t); ok = true; }; document.addEventListener('copy', f, true); try { document.execCommand('copy'); } finally { document.removeEventListener('copy', f, true); } return ok; }
 /* Première ouverture d'un dossier partagé par un collègue */
 function JoinDialog({ close }) {
@@ -548,12 +700,15 @@ function PubDialog({ close }) {
     ${list.length > 0 && html`${sp && html`<h3>Déjà partagés</h3>`}<ul class="recl">${list.map(e => html`<li key=${e.id}><div class="open"><b>${e.name}</b><span title=${pubPath(e)}>${pubPath(e)}</span><span>${e.by ? 'Partagé par ' + e.by : ''}</span></div><button type="button" class="btn small" disabled=${st.busy} title="Le dossier et le planning ne sont pas touchés" aria-label=${'Ne plus partager ' + e.name} onClick=${() => edit(l => l.filter(q => q.id !== e.id), () => toast(`« ${e.name} » n’est plus proposé. Le planning n’est pas touché.`))}>Ne plus partager</button></li>`)}</ul>`}
     ${!sp && html`${!list.length && html`<p>Aucun dossier partagé.</p>`}<div class="end"><button type="button" class="btn pri" onClick=${close}>Fermer</button></div>`}<//>`;
 }
+// Ouvre le dialogue de partage d'un dossier de travail.
 const openPubFor = sp => { ui.pubFor = sp; ui.dlg = 'pub'; paint(); };
 
 /* ---------- tailles réglables ----------
    Une poignée entre deux zones : glisser, flèches du clavier, ou double-clic pour revenir à la taille d'origine. */
 const sz = (k, def) => ui.prefs.size[k] || def;
+// Règle la taille d'une zone (k) ; save : la mémorise.
 function setSize(k, v, save) { const z = { ...ui.prefs.size }; if (v == null) delete z[k]; else z[k] = Math.round(v); ui.prefs = { ...ui.prefs, size: z }; if (save) S.idb.set('prefs', ui.prefs); paint(); }
+// Poignée pour redimensionner une zone, à la souris ou au clavier.
 function Split({ k, now, min, max, h, inv, label, style }) {
   const lim = v => Math.max(min, Math.min(Math.max(min, max()), v)), dir = inv ? -1 : 1;
   const down = e => {
@@ -579,11 +734,15 @@ class Field extends Component {                  // saisie confirmée en quittan
       onBlur=${() => { if (s.v != null || me.state.v != null) me.go(me.state.v); me.setState({ v: null }); }} />`;
   }
 }
+// Interrupteur marche/arrêt ; mix : état mélangé (sélection multiple).
 const Toggle = ({ on, set, label, mix }) => html`<button class=${'tog' + (on ? ' on' : mix ? ' mix' : '')} role="switch" aria-checked=${on} aria-label=${label} title=${label} onClick=${e => { e.stopPropagation(); set(!on); }}><i/></button>`;
 /* Logo : tuile noire, ou claire sur fond sombre. Trois tâches et le trait d'aujourd'hui. */
 const tile = dark => html`<rect width="64" height="64" rx="14" fill=${dark ? '#f2f4f6' : '#15181b'}/><rect x="10" y="14" width="26" height="9" rx="2" fill="#aeb7bf"/><rect x="20" y="27.5" width="32" height="9" rx="2" fill="#d3202e"/><rect x="30" y="41" width="24" height="9" rx="2" fill="#1d5fc4"/><rect x="31" y="8" width="3" height="48" fill=${dark ? '#15181b' : '#fff'}/>`;
+// Tracé du mot « PlanWil » du logo.
 const WORD = 'M80 49V15H97.7Q101.4 15 103.8 16.4Q106.3 17.7 107.5 20.2Q108.8 22.6 108.8 26Q108.8 29.4 107.5 31.9Q106.2 34.4 103.6 35.8Q101.1 37.2 97.4 37.2H87.4V49ZM87.4 31.1H96.5Q98.8 31.1 100 29.8Q101.3 28.4 101.3 26.1Q101.3 24.4 100.8 23.3Q100.2 22.2 99.2 21.6Q98.1 21 96.5 21H87.4ZM113.2 49V13.2H120V49ZM133.3 49.6Q132 49.6 130.5 49.3Q129.1 49 127.8 48.2Q126.5 47.5 125.7 46Q124.9 44.5 124.9 42.3Q124.9 39.5 126 37.7Q127.2 36 129.4 34.9Q131.6 33.9 134.7 33.5Q137.8 33.1 141.5 33.1V31.2Q141.5 30.1 141.1 29.2Q140.8 28.4 139.8 27.9Q138.9 27.4 137.3 27.4Q135.7 27.4 134.6 27.8Q133.6 28.2 133.2 28.8Q132.8 29.4 132.8 30.2V30.8H126.1Q126 30.5 126 30.3Q126 30.1 126 29.7Q126 27.4 127.4 25.8Q128.8 24.1 131.3 23.2Q133.9 22.3 137.2 22.3Q140.9 22.3 143.3 23.3Q145.8 24.2 147.1 26.1Q148.4 27.9 148.4 30.7V42.5Q148.4 43.4 148.9 43.8Q149.4 44.2 150.1 44.2H151.7V48.8Q151.2 49 150.2 49.3Q149.1 49.5 147.7 49.5Q146.2 49.5 145.1 49.1Q144 48.7 143.2 47.9Q142.5 47.2 142.2 46.1H141.9Q141 47.1 139.8 47.9Q138.6 48.7 137 49.1Q135.4 49.6 133.3 49.6ZM135.6 44.4Q137 44.4 138.1 44Q139.2 43.5 139.9 42.8Q140.7 42.1 141.1 41.1Q141.5 40 141.5 38.8V37.4Q138.7 37.4 136.6 37.8Q134.4 38.1 133.1 39Q131.8 39.9 131.8 41.5Q131.8 42.4 132.3 43.1Q132.7 43.7 133.6 44Q134.4 44.4 135.6 44.4ZM155.1 49V22.9H160.8L161.4 26.5H161.7Q162.6 25.2 163.9 24.3Q165.1 23.3 166.7 22.8Q168.3 22.3 170.2 22.3Q172.8 22.3 174.7 23.3Q176.6 24.2 177.7 26.3Q178.8 28.3 178.8 31.6V49H171.9V32.6Q171.9 31.4 171.6 30.5Q171.3 29.7 170.7 29.1Q170.2 28.5 169.3 28.3Q168.5 28 167.4 28Q165.9 28 164.7 28.8Q163.4 29.5 162.7 30.8Q162 32.1 162 33.8V49ZM191.2 49 182.2 15H190.1L195 35.3Q195.2 35.7 195.3 36.6Q195.5 37.5 195.6 38.4Q195.8 39.3 195.9 40.1H196.1Q196.2 39.5 196.3 38.8Q196.4 38.1 196.5 37.5Q196.6 36.8 196.7 36.2Q196.9 35.6 196.9 35.3L201.5 15H210.3L215.1 35.3Q215.2 35.8 215.4 36.6Q215.5 37.5 215.7 38.4Q215.8 39.3 215.9 40.1H216.1Q216.2 39.5 216.4 38.9Q216.5 38.2 216.6 37.6Q216.7 36.9 216.9 36.3Q217 35.7 217.1 35.3L222 15H229.1L220.2 49H211.7L206.7 28.1Q206.6 27.4 206.4 26.5Q206.2 25.6 206.1 24.7Q205.9 23.8 205.8 23.1H205.6Q205.5 23.8 205.4 24.7Q205.3 25.7 205.1 26.5Q204.9 27.4 204.8 28.1L199.8 49ZM232.8 19.1V13.2H239.6V19.1ZM232.8 49V22.9H239.6V49ZM246 49V13.2H252.9V49Z';
+// Logo PlanWil (tuile et mot).
 const Logo = ({ h = 30, dark }) => html`<svg width=${h * 253 / 64} height=${h} viewBox="0 0 253 64" role="img" aria-label="PlanWil">${tile(dark)}<path d=${WORD} fill="currentColor"/></svg>`;
+// Ouvre un menu contextuel sous le bouton cliqué.
 const openMenu = (e, kind, data) => { const r = e.currentTarget.getBoundingClientRect(); ui.menu = { kind, data, x: r.left, y: r.bottom + 4, up: r.top }; paint(); };
 
 /* ---------- dessin du planning (écran et export) ---------- */
@@ -593,7 +752,9 @@ function axis(a, b, px, days) {
   const day = i => { i = Math.floor(i); const w = Math.floor(i / n); return w * 7 - 3 + days[i - w * n]; };
   return { a, b, px, n, i0, x: d => (I(d) - i0) * px, w: (s, e) => (I(e + 1) - I(s)) * px, W: (I(b + 1) - i0) * px, at: x => day(x / px + i0), shift: (d, k) => k ? day(I(d) + k) : d, plus: (d, k) => day(I(d) + k) };
 }
+// Jours de la semaine affichés : tous, ou seulement les jours travaillés si l'option est cochée.
 const ALL7 = [0, 1, 2, 3, 4, 5, 6], visDays = d => ui.prefs.hide ? [...d.settings.workdays].sort() : ALL7;
+// Graduations de l'échelle des dates selon le zoom : jours, semaines ou mois.
 function ticks(r, px) {
   const top = [], bot = [], push = (a, s, e, t, k) => { const w = r.w(s, e - 1); if (w > 0) a.push({ x: r.x(s), w, t, d: s, k }); };
   const each = (first, next, f) => { let d = first; while (d <= r.b) { const n = next(d); f(Math.max(d, r.a), Math.min(n, r.b + 1), d); d = n; } };
@@ -605,6 +766,7 @@ function ticks(r, px) {
   else each(m0(r.a), d => { let n = mN(d); while (E.parts(n).m % 3) n = mN(n); return n; }, (s, e, d) => push(bot, s, e, r.w(s, e - 1) > 20 ? 'T' + (Math.floor(E.parts(d).m / 3) + 1) : ''));
   return { top, bot };
 }
+// Échelle des dates en haut du planning.
 const Scale = ({ r, px, cal, win }) => {
   const { top, bot } = ticks(r, px), T = E.today(), vis = k => !win || (k.x + k.w > win[0] && k.x < win[1]);
   return html`<g>${bot.filter(vis).map(k => html`<g key=${'b' + k.d}>${k.k && !cal.isWork(k.d) ? html`<rect x=${k.x} y="22" width=${k.w} height="22" fill=${K.off}/>` : ''}${k.d === T && k.k ? html`<rect x=${k.x + 1} y="23" width=${k.w - 2} height="20" rx="3" fill=${K.accent}/>` : ''}
@@ -614,6 +776,7 @@ const Scale = ({ r, px, cal, win }) => {
 };
 /* Moyen indisponible : les mêmes rayures que sur la bande, en gris. [fond, rayure] */
 const shutCol = () => K.dark ? [mix(K.faint, .2), mix(K.faint, .5)] : [mix(K.faint, .13), mix(K.faint, .48)], shutBg = () => { const [a, b] = shutCol(); return `repeating-linear-gradient(135deg, ${b} 0 2px, ${a} 2px 7px)`; };
+// Fond du planning : week-ends, fériés, indisponibilités, trait d'aujourd'hui.
 const Back = ({ r, px, cal, h, dark, win }) => {
   const out = [], T = r.x(E.today()), half = r.w(E.today(), E.today()) / 2; let a = r.a, b = r.b;
   if (win) { a = Math.max(a, r.at(win[0])); b = Math.min(b, r.at(win[1])); }
@@ -623,11 +786,14 @@ const Back = ({ r, px, cal, h, dark, win }) => {
   if (!dark) ticks(r, px).top.forEach(k => out.push(html`<line key=${'m' + k.d} x1=${k.x + .5} x2=${k.x + .5} y1="0" y2=${h} stroke=${K.line}/>`));
   out.push(html`<rect key="now" x=${T + half - 1} y="0" width="2" height=${h} fill=${dark ? K.railnow : K.ink} opacity=${dark ? .9 : .7}/>`); return html`<g pointer-events="none">${out}</g>`;
 };
+// Motifs SVG communs (hachures des indisponibilités et des réservations à confirmer).
 const Defs = () => html`<defs><pattern id="hc" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#fff" opacity=".35"/><rect width="4" height="8" fill=${K.bad}/></pattern><pattern id="hg" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill=${shutCol()[0]}/><rect width="2" height="7" fill=${shutCol()[1]}/></pattern><pattern id="hx" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill=${K.faint} opacity=".28"/><rect width="2" height="7" fill=${K.faint}/></pattern><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L8,4L0,8z" fill=${K.soft}/></marker><marker id="arh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L8,4L0,8z" fill=${K.accent}/></marker><marker id="arc" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L8,4L0,8z" fill=${K.crit}/></marker></defs>`;
+// Coupe un texte avec « … » pour qu'il tienne dans une largeur.
 const cut = (s, w) => { if (meas(s) <= w) return s; let n = s.length; while (n > 1 && meas(s.slice(0, n) + '…') > w) n--; return n > 1 ? s.slice(0, n) + '…' : ''; };
 
 /* Sans la colonne des noms : place d'un nom qui déborderait à droite. À gauche de la barre, sinon dessus, sinon coupé */
 const nameAt = (r, x, w, tw, gap, on = true) => !r.nb || (on && tw + 14 < w) || x + w + gap + tw <= r.W ? null : x - 10 - tw >= 0 ? { x: x - 10, a: 'end' } : w > 44 ? { x: x + 7, n: w - 12, on: true } : { x: x + w + gap, n: Math.max(0, r.W - x - w - gap) };
+// Barre d'une activité : couleur, avancement, conflit, sélection, chemin critique, poignées de déplacement et de durée.
 function Bar({ p, t, r, px, y, cal, bad, sel, inter, label, next, crit }) {
   if (!alive(r, E.E(cal, t), E.S(t))) return null; const s = E.S(t), x = r.x(s), c = col(p), hot = sel ? ' sel' : '', tgt = ui.drag && ui.drag.over === t.id ? ' target' : '';
   if (t.dur === 0) { const cx = x + px - Math.min(7, px / 2), cy = y + 17; const ent = E.milKind(t) === 'in', ml = (label || t.name) + '  ' + fmt(s, 's'), at = nameAt(r, cx, 0, meas(ml), 20, false) || { x: cx + 20 }; return html`<g class=${'b' + hot + tgt} data-t=${t.id}>${milDraw(t, ent ? 'in' : 'out', cx, cy, 8, { cls: 'bar shape', h: 'move', stroke: sel ? K.ink : null, sw: sel ? 2.5 : null })}<text x=${at.a ? at.x - 6 : at.x} y=${cy + 4} font-size="12" text-anchor=${at.a} fill=${K.ink} pointer-events="none">${at.n != null ? cut(ml, at.n) : ml}</text>${inter && html`<circle class="knob" data-h="link" cx=${cx + 12} cy=${cy} r="4.5" fill=${K.paper} stroke=${K.accent} stroke-width="2"/>`}</g>`; }
@@ -646,6 +812,7 @@ function Macro({ q, r, px, y, cal, badIds, sel, inter, crit }) {
     ${crit && html`<rect x=${x} y=${y + 4} width=${w} height="4" rx="1" fill=${K.crit} pointer-events="none"/>`}${q.folded && q.kids.filter(k => k.moyen && k.dur).map(k => html`<rect key=${k.id} x=${r.x(E.S(k))} y=${y + 27} width=${r.w(E.S(k), E.E(cal, k))} height="3" fill=${badIds.has(k.id) ? K.bad : K.mark} pointer-events="none"/>`)}
     <text x=${at ? at.x : x + w + 16} y=${y + (at && at.on ? 27 : 20.5)} font-size="12" font-weight="600" text-anchor=${at && at.a} fill=${K.ink} pointer-events="none">${at && at.n != null ? cut(full, at.n / 1.08) : full}</text>${inter && html`<circle class="knob" data-h="link" cx=${x + w + 8} cy=${y + 16} r="4.5" fill=${K.paper} stroke=${K.accent} stroke-width="2"/>`}</g>`;
 }
+// Liens entre activités (flèches), dessinés selon leur type.
 function Links({ rows, r, px, cal, inter, hot }) {
   const pos = new Map(); rows.forEach((q, i) => { if (q.t) { const o = { t: q.t, y: i * RH + 16 }; pos.set(q.t.id, o); if (q.folded) q.desc.forEach(k => pos.set(k.id, o)); } }); const out = [], done = new Set(), all = rows.flatMap(q => q.t ? [q.t, ...(q.folded ? q.desc : [])] : []), rowP = new Map(rows.flatMap(q => q.t ? [q.t, ...(q.folded ? q.desc : [])].map(t => [t.id, q.p]) : []));
   const box = o => { const s = r.x(E.S(o.t)); if (o.t.dur === 0) { const c = s + px - Math.min(7, px / 2); return [c - 8, c + 8, c]; } return [s, r.x(E.E(cal, o.t) + 1), null]; };
@@ -668,6 +835,7 @@ function ExtMarks({ rows, r, px, cal, d }) {
     [['in', mil != null ? mil - 9 : x0, -1], ['out', mil != null ? mil + 9 : x1, 1]].forEach(([k, x, s]) => { const m = new Map(); ts.forEach(t => ((ext.get(t.id) || {})[k] || []).forEach(o => { if (!vis.has(o.id)) m.set(o.id, o); })); [...m.values()].slice(0, 4).forEach((o, n) => out.push(html`<rect key=${q.t.id + k + o.id} class="xl" data-go=${o.id} data-k=${k} x=${x - 6 + s * n * 10} y=${i * RH + 2} width="12" height="12" rx="3.5" fill=${col(o.p)} stroke=${K.paper} stroke-width="2"/>`)); }); });
   return html`<g>${out}</g>`;
 }
+// Réunit les périodes de conflit qui se touchent ou se chevauchent.
 const zones = conf => { const o = []; for (const c of conf) { const l = o[o.length - 1]; if (l && c.start <= l.end + 1) l.end = Math.max(l.end, c.end); else o.push({ start: c.start, end: c.end }); } return o; };
 /* Texte d'une barre de la bande, vue du moyen : projet et nom si possible, sinon le nom seul, sur plusieurs lignes ou à côté */
 function bandText(b, w, n, room) {
@@ -679,9 +847,13 @@ function bandText(b, w, n, room) {
 /* Vue du moyen : les sous-activités sont réunies sous leur macro-activité, sauf si son détail est ouvert (ui.det).
    Des jours ouvrés qui se suivent forment un seul bloc ; un trou dans l'occupation reste visible. */
 const macOf = (p, t) => t.parent && ixOf(p).ups(t).reverse().find(u => !ui.det.has(u.id)) || null;      // la plus haute macro dont le détail est fermé
+// Vue du moyen : réunit les réservations d'une même macro-activité qui se suivent en une seule barre.
 function byMacro(cal, bk) { const out = [], last = new Map(); for (const b of bk) { const m = macOf(b.p, b.t), l = m && last.get(m.id); if (!m) out.push(b); else if (l && l.prov === b.prov && b.start <= cal.next(l.end + 1)) { l.end = Math.max(l.end, b.end); l.kids.push(b.t); } else { const n = { p: b.p, t: m, kids: [b.t], start: b.start, end: b.end, prov: b.prov, grp: true }; last.set(m.id, n); out.push(n); } } return out; }
+// Macro-activités qui contiennent des activités occupant le moyen.
 const laneMacros = p => { const ix = ixOf(p), s = new Set(p.tasks.filter(t => t.moyen && t.dur).flatMap(ix.ups)); return p.tasks.filter(t => s.has(t)); };
+// Ouvre ou ferme le détail de macro-activités dans la vue du moyen.
 const detail = (...ids) => { const open = ids.some(i => !ui.det.has(i)); ids.forEach(i => open ? ui.det.add(i) : ui.det.delete(i)); paint(); };
+// Barres d'un projet dans la vue du moyen : activités seules, ou réunies sous leur macro.
 function laneItems(cal, p) {
   const ix = ixOf(p), ms = laneMacros(p).filter(t => !t.parent).map(t => { const kids = ix.leaves(t).filter(k => k.moyen && k.dur).sort((x, y) => E.S(x) - E.S(y)); return { t, kids, start: E.S(kids[0]), end: Math.max(...kids.map(k => E.E(cal, k))) }; });
   return [...ms, ...p.tasks.filter(t => t.moyen && t.dur && !t.parent).map(t => ({ t, start: E.S(t) }))].sort((x, y) => x.start - y.start);
@@ -689,7 +861,9 @@ function laneItems(cal, p) {
 /* Répartit les barres d'un projet sur autant de lignes qu'il faut pour que tous les noms soient lisibles.
    Pendant un glisser, la répartition ne change pas : les lignes ne sautent pas sous la souris. */
 const packMemo = new Map();
+// Nom d'une macro dans la vue du moyen (avec ▸ ou ▾) ; boldW : largeur approchée d'un texte en gras.
 const grpName = t => (ui.det.has(t.id) ? '▾ ' : '▸ ') + (t.name || 'Sans nom'), boldW = s => meas(s) * 1.08;
+// Répartit les barres d'un projet de la vue du moyen sur plusieurs lignes pour que les noms restent lisibles.
 function laneRows(d, cal, p) {
   const l = laneItems(cal, p); if (!l.length) return [[]]; const r = axis(l[0].start, Math.max(...l.map(g => g.kids ? g.end : E.E(cal, g.t))), ui.px, visDays(d)), rows = [], ends = [], old = ui.preview && packMemo.get(p.id), now = new Map();
   for (const g of l) {
@@ -699,6 +873,7 @@ function laneRows(d, cal, p) {
   }
   if (!ui.preview) packMemo.set(p.id, now); return rows;
 }
+// Barre d'une macro-activité réunie dans la vue du moyen ; un clic ouvre son détail.
 function Grp({ p, g, r, y, cal, badIds }) {
   const runs = []; for (const k of g.kids) { const l = runs[runs.length - 1], s = E.S(k), e = E.E(cal, k), b = badIds.has(k.id); if (l && l.v === !!k.prov && s <= cal.next(l.e + 1)) { l.e = Math.max(l.e, e); l.b = l.b || b; } else runs.push({ s, e, b, v: !!k.prov }); }
   while (runs.length && !alive(r, runs[0].e)) runs.shift(); while (runs.length && !alive(r, runs[runs.length - 1].e, runs[runs.length - 1].s)) runs.pop(); if (!runs.length) return null; const c = col(p), x = r.x(g.start), w = r.w(g.start, g.end), w0 = r.w(runs[0].s, runs[0].e), full = r.nb ? g.t.name || 'Sans nom' : grpName(g.t), in0 = boldW(full) + 14 < w0, at = in0 ? null : nameAt(r, x, w, boldW(full), 12, false), inside = at ? !!at.on : in0;
@@ -708,6 +883,7 @@ function Grp({ p, g, r, y, cal, badIds }) {
 }
 /* Configuration du moyen au fil du temps, sous le rail de la vue du moyen : il reste dans une configuration jusqu'à la suivante ; une tâche de changement est rayée */
 const laneOn = d => (d.resource.confs || []).length > 0 && d.projects.some(p => p.tasks.some(t => t.moyen && t.dur && t.conf));      // bande des configurations sous la frise du moyen
+// Bande des configurations sous la frise du moyen : une couleur par configuration, tâches de changement rayées.
 function ConfLane({ d, cal, r, y, h }) {
   const l = E.bookings(cal, d).filter(b => b.t.conf && !b.prov), seg = [];
   l.forEach((b, i) => { const nx = l.slice(i + 1).find(x => x.start > b.start), e = nx ? nx.start - 1 : b.end + 400, last = seg[seg.length - 1]; if (b.t.cfrom) seg.push({ s: b.start, e: b.end, k: b.t.conf, f: b.t.cfrom }), b.end < e && seg.push({ s: b.end + 1, e, k: b.t.conf }); else if (last && last.k === b.t.conf && !last.f) last.e = Math.max(last.e, e); else seg.push({ s: b.start, e, k: b.t.conf }); });
@@ -728,8 +904,10 @@ function Rail({ d, cal, conf, r, px, h: H, focus, sel, inter }) {
     ${zones(conf).filter(c => alive(r, c.end, c.start)).map(c => html`<rect key=${c.start} x=${r.x(c.start)} y="1" width=${r.w(c.start, c.end)} height="5" fill="#ff4a59" pointer-events="none"/>`)}
     ${zones(conf).filter(c => alive(r, c.end, c.start)).map(c => html`<rect key=${c.start + 'h'} x=${r.x(c.start) + 1} y="5" width=${Math.max(0, r.w(c.start, c.end) - 2)} height=${h - 8} fill="none" stroke="#ff4a59" stroke-width="2" pointer-events="none"/>`)}</g>`;
 }
+// Barre de résumé d'un projet (du début à la fin de ses activités).
 const Summary = ({ p, r, px, y, cal, d }) => { const s = isSub(d, p) ? E.span(cal, p) : spanOf(cal, shown(d).filter(q => q === p || q.parent === p.id)); if (!s || !alive(r, s.end, s.start)) return null; const x = r.x(s.start), w = r.w(s.start, s.end); return html`<g class="b" data-p=${p.id}><path class="bar" data-h="proj" d=${`M${x},${y + 11}h${w}v12l-5,-5h${-(w - 10)}l-5,5z`} fill=${col(p)}/></g>`; };
 
+// Lignes du planning à dessiner : projets, macros, activités, lignes d'ajout, selon les replis et la vue.
 function rowsOf(d) {
   if (ui.view === 'moyen') { const cal = E.calendar(d.settings), l = d.projects.filter(p => (!ui.oneP || p.id === ui.oneP) && p.tasks.some(t => t.moyen && t.dur)).flatMap(p => [...laneRows(d, cal, p).map((items, i) => ({ p, lane: true, items, more: i > 0, key: p.id + (i ? '~' + i : '') })), ...laneMacros(p).filter(m => !m.parent && ui.det.has(m.id)).flatMap((m, i, o) => { const ix = ixOf(p), lm = new Set(laneMacros(p)), out = [], add = u => ix.ch.get(u.id).filter(milOn).forEach(t => { const mac = ix.ch.has(t.id), folded = mac && !ui.det.has(t.id); out.push({ p, t, sub: o.length > 1 && u === m ? m.name : ' ', child: true, lvl: ix.ups(t).length, key: t.id, macro: mac, folded, kids: mac ? ix.leaves(t) : null, desc: mac ? E.desc(p, t.id) : null, det: lm.has(t) }); if (mac && !folded) add(t); }); add(m); return out; })]); return l.length && !ui.oneP ? [...l, { rate: true, key: 'rate' }] : l; }
   const cf = ui.view === 'conf' ? confSet() : null, of = (p, b = 0) => { const ix = ixOf(p), out = [];
@@ -746,23 +924,30 @@ function Ghosts({ rows, r, cal }) {
 }
 /* Part des jours ouvrés disponibles où le moyen est occupé, par semaine ou par mois */
 let rateKey = [], rateVal = null;
+// Taux d'occupation du moyen par semaine ou par mois.
 function rates(d, cal, r, px) {
   const wk = px >= 7, k = [d, wk, r.a, r.b]; if (k.every((x, i) => x === rateKey[i])) return rateVal; const P = [];
   if (wk) for (let m = r.a - E.dow(r.a); m <= r.b; m += 7) P.push([m, m + 6]); else for (let m = r.a - E.parts(r.a).d + 1; m <= r.b;) { let n = m + 32; n -= E.parts(n).d - 1; P.push([m, n - 1]); m = n; }
   rateKey = k; return rateVal = E.usage(cal, d, P).filter(u => u.rate != null);
 }
+// Ligne du taux d'occupation.
 const Rate = ({ d, r, px, y, cal }) => html`<g pointer-events="none">${rates(d, cal, r, px).map(u => { const a = Math.max(u.a, r.a), b = Math.min(u.b, r.b), x = r.x(a), w = r.w(a, b), h = Math.round(26 * u.rate), s = Math.round(u.rate * 100) + ' %'; return w > 2 && html`<g key=${u.a}><rect x=${x + 1} y=${y + 4} width=${w - 2} height="26" fill=${K.off}/>${h > 0 && html`<rect x=${x + 1} y=${y + 30 - h} width=${w - 2} height=${h} fill=${K.accent} opacity=".38"/>`}${w > meas(s) + 4 && html`<text class="num" x=${x + w / 2} y=${y + 21.5} text-anchor="middle" font-size="12" fill=${u.used ? K.ink : K.soft}>${s}</text>`}</g>`; })}</g>`;
+// L'activité est-elle sélectionnée (seule ou dans la sélection multiple) ?
 const isSel = id => ui.sel && !ui.sel.link && (ui.sel.id === id || (ui.multi.has(id) && multi().includes(id)));
+// Toutes les barres du planning, ligne par ligne.
 const Bars = ({ rows, r, px, cal, badIds, inter, d }) => { const one = (q, i) => q.add ? null : q.rate ? html`<${Rate} key="rate" d=${d} r=${r} px=${px} y=${i * RH} cal=${cal}/>` : q.macro ? html`<${Macro} key=${q.key} crit=${critHas(q.p, q.t)} q=${q} r=${r} px=${px} y=${i * RH} cal=${cal} badIds=${badIds} sel=${inter && isSel(q.t.id)} inter=${inter}/>` : q.proj ? html`<${Summary} key=${'s' + q.key} p=${q.p} r=${r} px=${px} y=${i * RH} cal=${cal} d=${d}/>` : q.lane ? q.items.map(g => g.kids ? html`<${Grp} key=${g.t.id} p=${q.p} g=${g} r=${r} y=${i * RH} cal=${cal} badIds=${badIds}/>` : html`<${Bar} key=${g.t.id} crit=${critHas(q.p, g.t)} p=${q.p} t=${g.t} r=${r} px=${px} y=${i * RH} cal=${cal} bad=${badIds.has(g.t.id)} sel=${inter && isSel(g.t.id)} inter=${inter}/>`) : html`<${Bar} key=${q.t.id} crit=${critHas(q.p, q.t)} p=${q.p} t=${q.t} r=${r} px=${px} y=${i * RH} cal=${cal} bad=${badIds.has(q.t.id)} sel=${inter && isSel(q.t.id)} inter=${inter}/>`; return html`<g>${rows.map((q, i) => q.ctx ? html`<g key=${'x' + q.key} opacity=".42">${one(q, i)}</g>` : one(q, i))}</g>`; };
+// L'activité est-elle sur le chemin critique de son projet ?
 const critHas = (p, t) => { const c = critOf(p); return !!c && c.has(t.id); };
 /* Symboles d'un jalon, tracés autour de 0 dans un carré de 16 ; que des segments, pour passer dans tous les exports. [nom, tracé, signe pour Excel : entrée, sortie] */
 const poly = (n, r, r2 = r, a0 = -90) => 'M' + Array.from({ length: n }, (_, i) => { const a = (a0 + i * 360 / n) * Math.PI / 180, q = i % 2 ? r2 : r; return (q * Math.cos(a)).toFixed(2) + ',' + (q * Math.sin(a)).toFixed(2); }).join('L') + 'z', dot = (x, y, r) => 'M' + Array.from({ length: 10 }, (_, i) => (x + r * Math.cos(i * Math.PI / 5)).toFixed(2) + ',' + (y + r * Math.sin(i * Math.PI / 5)).toFixed(2)).join('L') + 'z';
+// Symboles de jalon disponibles.
 const SYMS = {
   losange: ['Losange', 'M-8,0L0,-8L8,0L0,8z', '◇', '◆'], rond: ['Rond', poly(24, 7.2), '○', '●'], carre: ['Carré', 'M-6.5,-6.5L6.5,-6.5L6.5,6.5L-6.5,6.5z', '□', '■'], triangle: ['Triangle', 'M0,-7.5L8,6.5L-8,6.5z', '△', '▲'], bas: ['Triangle vers le bas', 'M0,7.5L8,-6.5L-8,-6.5z', '▽', '▼'], hexagone: ['Hexagone', poly(6, 8), '⬡', '⬢'], etoile: ['Étoile', poly(10, 8.8, 3.8), '☆', '★'],
   drapeau: ['Drapeau', 'M-6,-8L7.5,-4L-3.5,0L-3.5,8L-6,8z', '⚐', '⚑'], fleche: ['Flèche', 'M-8,-3L1,-3L1,-7.5L8.5,0L1,7.5L1,3L-8,3z', '➔', '➔'], entree: ['Arrivée', 'M-2.5,-8L2.5,-8L2.5,-2.5L6.5,-2.5L0,4L-6.5,-2.5L-2.5,-2.5zM-8,5.5L8,5.5L8,8L-8,8z', '⤓', '⤓'], sortie: ['Départ', 'M0,-8L6.5,-1.5L2.5,-1.5L2.5,4L-2.5,4L-2.5,-1.5L-6.5,-1.5zM-8,5.5L8,5.5L8,8L-8,8z', '⤒', '⤒'],
   camion: ['Camion', 'M-8.5,-6L1.5,-6L1.5,3L-8.5,3zM2.8,-3L6,-3L8.5,0L8.5,3L2.8,3z' + dot(-5, 5, 2.3) + dot(5, 5, 2.3), '⛟', '⛟'], colis: ['Colis', 'M-7.5,-7L7.5,-7L7.5,-3L-7.5,-3zM-6.5,-1.6L6.5,-1.6L6.5,7L-6.5,7z', '▣', '▣'], porte: ['Passage (gate)', 'M-8,-7L-5,-7L-5,8L-8,8zM5,-7L8,-7L8,8L5,8zM-4,-5L4,-5L4,-2L-4,-2zM-4,1L4,1L4,4L-4,4z', '⌗', '⌗'], document: ['Document', 'M-6,-8L2,-8L6,-4L6,8L-6,8z', '▯', '▮'], usine: ['Usine', 'M-8,8L-8,-1.5L-3,-5.5L-3,-1.5L2,-5.5L2,-1.5L4,-1.5L4,-8L7,-8L7,8z', '⌂', '⌂'],
   coche: ['Coche', 'M-8,0L-5,-3L-2,0L5,-7L8,-4L-2,6z', '✓', '✔'], plus: ['Croix', 'M-2.5,-8L2.5,-8L2.5,-2.5L8,-2.5L8,2.5L2.5,2.5L2.5,8L-2.5,8L-2.5,2.5L-8,2.5L-8,-2.5L-2.5,-2.5z', '✚', '✚'], eclair: ['Éclair', 'M2,-8.5L-6,1.5L-1,1.5L-2,8.5L6,-2L1,-2z', '↯', '↯'], sablier: ['Sablier', 'M-6,-8L6,-8L1.5,0L6,8L-6,8L-1.5,0z', '⧖', '⧗']
 }, EMOJIS = ['📦', '🚚', '✈️', '🚢', '🏭', '🔧', '🧪', '🔬', '📄', '📐', '🤝', '📝', '✅', '🏁', '🚩', '🎯', '🔒', '🔔', '⚠️', '💶', '📅', '🚀', '🏆', '❄️'];
+// Symbole d'un jalon : un tracé de SYMS, ou un texte court (emoji, « G2 »).
 const symKey = t => t.sym && t.sym[0] === ':' && SYMS[t.sym.slice(1)] ? t.sym.slice(1) : 'losange', symText = t => t.sym && t.sym[0] !== ':' ? t.sym : '', isWord = x => /^[\p{L}\p{N}]+$/u.test(x), milChar = t => symText(t) || SYMS[symKey(t)][E.milKind(t) === 'in' ? 2 : 3];
 /* Un emoji, ou deux lettres ou chiffres (« G2 ») */
 const symIn = x => { const g = [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(x.trim())].map(q => q.segment), w = g.slice(0, 2).join(''); return isWord(w) ? w : g[0] && g[0].length <= 24 ? g[0] : ''; };
@@ -773,11 +958,16 @@ function milDraw(t, k, cx, cy, s, { cls, h, stroke, sw, op } = {}) {
 }
 /* Petit symbole devant le nom d'un jalon : vide pour une entrée, plein pour une sortie */
 const IcoMil = ({ t, k = t ? E.milKind(t) : 'out' }) => html`<svg class="mili" width="15" height="15" viewBox="0 0 18 18" role="img" aria-label=${MIL[k]}><title>${MIL[k]}</title>${milDraw(t || {}, k, 9, 9, 7.5, { stroke: K.mil })}</svg>`;
+// Identifiants des activités en conflit.
 const badSet = conf => new Set(conf.flatMap(c => c.b ? [c.a.t.id, c.b.t.id] : [c.a.t.id]));
 
+// Premier et dernier jour d'un ensemble de projets.
 const spanOf = (cal, ps) => { const l = ps.map(p => E.span(cal, p)).filter(Boolean); return l.length ? { start: Math.min(...l.map(s => s.start)), end: Math.max(...l.map(s => s.end)) } : null; };
+// Projets à mettre en avant pour cadrer la vue (null : tous).
 const focusIds = d => ui.oneP ? [ui.oneP] : ui.view === 'conf' || ui.view === 'moyen' || ui.view === 'all' ? null : shown(d).map(p => p.id);
+// Premier et dernier jour de tout le planning.
 function extent(d, cal) { let a = Infinity, b = -Infinity; for (const p of d.projects) { const s = E.span(cal, p); if (s) { a = Math.min(a, s.start); b = Math.max(b, s.end); } } for (const c of E.closuresOf(d)) { a = Math.min(a, c.start); b = Math.max(b, c.end); } return a === Infinity ? null : { a, b }; }
+// Fenêtre de temps affichée et conversion jour ↔ position (r.x, r.w).
 function range(d, cal, width) {
   const T = E.today(), x = extent(d, cal) || { a: T, b: T }; let a = Math.min(x.a, T) - 21; a -= E.dow(a); if (ui.r0 != null) a = Math.min(a, ui.r0); 
   let b = Math.max(x.b, T) + 70; const days = visDays(d); b = Math.max(b, axis(a, b, ui.px, days).plus(a, Math.ceil(width / ui.px))); return axis(a, b, ui.px, days);
@@ -789,18 +979,23 @@ function range(d, cal, width) {
 const EXP0 = { logo: true, date: true, user: true, links: true, crit: false, legend: true, mil: true, today: false, split: true, band: false, tpl: '', lay: '', tplKeep: false, detail: 'ecran', scale: 'ecran', paper: 'A4 landscape', foot: '' };
 /* Nom écrit dans les fichiers exportés : seulement si l'option « Nom de la personne » est cochée */
 const sign = () => expPrefs().user ? me : '';
+// Réglages d'export : valeurs par défaut complétées par les préférences.
 const expPrefs = () => ({ ...EXP0, ...(ui.prefs.exp || {}) });
+// Formats de papier : nom et zone imprimable en millimètres.
 const PAPERS = { 'A4 landscape': ['A4 paysage', 281, 188], 'A4 portrait': ['A4 portrait', 194, 275], 'A3 landscape': ['A3 paysage', 404, 275], 'A3 portrait': ['A3 portrait', 281, 398] };
 /* Le dernier export est retenu : contenu et mise en page pour tous les plannings (exp) ; vue, période, titre et nom pour chaque planning (expLast) */
 const expKey = () => ui.space ? ui.space.id : 'demo';
+// Réglages proposés à l'ouverture d'un export : ceux du dernier export de ce type, adaptés à la vue.
 function expStart(key = expKey()) {
   const p = expPrefs(), v = ui.view === 'conf' ? 'all' : ui.view, l = (ui.prefs.expLast || {})[key] || {}, lp = (l.pick || []).filter(id => getP(rep.doc, id)), known = l.view === 'moyen' || l.view === 'all' || (l.view === 'some' && (lp.length || v === 'some')) || !!getP(rep.doc, l.view);
   return { ...p, ...(ui.prefs.exp ? {} : { links: ui.prefs.links, crit: shown(rep.doc).some(critOn), mil: ui.prefs.mil.in || ui.prefs.mil.out }), view: known ? l.view : v, pick: known && l.view === 'some' && lp.length ? lp : v === 'some' ? [...ui.pick] : rep.doc.projects.map(p => p.id), from: l.from || '', to: l.to || '', title: known && l.title || '', name: l.name || me || '', common: l.common !== false, ...(key === 'multi' ? { split: !!l.split } : {}) };
 }
+// Mémorise les réglages d'un export pour la prochaine fois.
 function expSave(o, k = expKey()) {
   const last = { ...(ui.prefs.expLast || {}) }; delete last[k]; last[k] = { view: o.view, ...(o.view === 'some' && o.pick ? { pick: o.pick } : {}), from: o.from, to: o.to, title: o.title.trim(), name: o.name.trim() === (me || '') ? '' : o.name.trim(), common: o.common, ...(k === 'multi' ? { split: o.split } : {}) }; const p0 = expPrefs();
   ui.prefs = { ...ui.prefs, expLast: Object.fromEntries(Object.entries(last).slice(-40)) }; setPref('exp', Object.fromEntries(Object.keys(EXP0).map(x => [x, k === 'multi' && x === 'split' ? p0[x] : o[x]])));
 }
+// Revient aux réglages d'export par défaut.
 function expReset(k = expKey()) { const last = { ...(ui.prefs.expLast || {}) }; delete last[k]; ui.prefs = { ...ui.prefs, expLast: last }; setPref('exp', null); }
 /* Le dessin lit l'état de l'écran : on le règle le temps de l'export, puis on le remet */
 function withView(o, fn) {
@@ -815,10 +1010,13 @@ function withView(o, fn) {
 const detLevel = o => o.detail === 'projets' ? 0 : o.detail === 'macros' ? 1 : /^n[2-4]$/.test(o.detail) ? +o.detail[1] : 9;
 /* today : l'export commence aujourd'hui, quelle que soit la période choisie */
 const expSpan = o => { const a = o.today ? E.today() : o.from ? E.fromISO(o.from) : null, b = o.to ? E.fromISO(o.to) : null; return { a, b: a != null && b != null && b < a ? a : b }; };
+// Export SVG (toujours dans l'apparence claire).
 const exportSVG = o => withView(o, () => drawSkinned(o));
 /* Une page par projet : une série d'options par projet (avec ses sous-projets) qui a quelque chose à montrer */
 const splits = o => withView(o, () => o.view === 'moyen' ? rep.doc.projects.filter(p => p.tasks.some(t => t.moyen && t.dur)).length > 1 : !ui.onlyP && (o.view === 'all' || o.view === 'some') && tops(shown(rep.doc)).length > 1);
+// Projets de premier niveau d'une liste (leurs sous-projets en sont retirés).
 const tops = l => l.filter(p => !l.some(q => q.id === p.parent));
+// Découpe un export en parties : une par projet si demandé, sinon une seule.
 function parts(o) {
   if (!o.split || !splits(o)) return [o]; const d = rep.doc, T = p => (o.title.trim() ? o.title.trim() + ' : ' : o.view === 'moyen' ? d.resource.name + ' : ' : '') + p.name;
   const l = (o.view === 'moyen' ? d.projects.map(p => ({ ...o, one: p.id, title: T(p) })) : withView(o, () => { const s = shown(d); return tops(s).map(p => { const sub = s.filter(q => q.parent === p.id); return { ...o, title: T(p), ...(sub.length === E.subs(d, p).length ? { view: p.id } : { view: 'some', pick: [p, ...sub].map(q => q.id) }) }; }); })).filter(q => withView(q, () => expRows(q).some(x => x.t || x.lane)));
@@ -836,6 +1034,7 @@ async function logoImage(src) {                   // votre logo, ou celui de Pla
   i.src = src || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); try { await i.decode(); } catch (e) { return null; } const z = Math.min(34 / i.naturalHeight, 190 / i.naturalWidth), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * z * 3)); c.height = Math.max(1, Math.round(i.naturalHeight * z * 3));
   c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/png')); return { ext: 'png', w: i.naturalWidth * z, h: i.naturalHeight * z, data: new Uint8Array(await b.arrayBuffer()) };
 }
+// Feuille Excel « Planning » : barres dessinées par des cellules colorées, une colonne par jour, semaine ou mois.
 function planSheet(o) {
   const keep = K; K = SKINS.clair; try { return withView(o, () => {
     const d = rep.doc, cal = E.calendar(d.settings), moy = ui.view === 'moyen', conf = E.conflicts(cal, d), x0 = moy || ui.view === 'all' ? extent(d, cal) : spanOf(cal, shown(d)), sp = expSpan(o), a = sp.a ?? (x0 ? x0.a ?? x0.start : E.today()), b = Math.max(a, sp.b ?? (x0 ? x0.b ?? x0.end : E.today() + 30)), days = b - a + 1;
@@ -864,6 +1063,7 @@ function planSheet(o) {
     return { name: title, sheet: { cols: [34, 11.5, 11.5, 7, 7, ...U.map(() => unit === 'j' ? 3.2 : unit === 's' ? 4 : 6)], rows, merges, freeze: [1, hd + 3], paper: o.paper, titles: [hd + 1, hd + 2] }, logo: o.logo ? d.resource.logo || '' : null };
   }); } finally { K = keep; }
 }
+// Feuille Excel « Liste » : une ligne par activité, avec filtres et groupes repliables.
 function listSheet(L, head, multi, paper) {
   const H = { fill: '#15181b', color: '#ffffff', bold: true, mid: 1, wrap: 1 }, k = multi ? 1 : 0, G = { bottom: '#e9ecef', wrap: 1 }, W = [24, 26, 34, 12, 10, 12, 12, 12, 34, 50, 20];
   return { name: 'Activités', cols: multi ? [22, ...W] : W, freeze: [0, 1], filter: `A1:${Xlsx.colName(head.length - 1)}${L.length + 1}`, paper, titles: [1, 1], rows: [{ h: 32, cells: head.map(v => ({ v, s: H })) }, ...L.map(r => ({ cells: r.map((v, i) => { const q = i - k; return q === 3 || q === 5 ? { v, s: { ...G, fmt: 'date', align: 'center' } } : q === 7 ? { v: v / 100, s: { ...G, fmt: 'pct', align: 'center' } } : q === 4 || q === 6 ? { v, s: { ...G, align: 'center' } } : { v, s: G }; }) }))] };
@@ -878,14 +1078,18 @@ async function exportXLSX(l, name) {
 }
 /* Une diapositive : g dit où vont le titre et le planning (Pptx.BASE, ou une disposition du modèle). Le planning est toujours ajusté à la place disponible. */
 const slidesOf = (o, g = Pptx.BASE) => parts(o).flatMap(p => { const q = { ...p, scale: 'page', box: g.area, foot: g.foot ? '' : p.foot }, first = exportSVG({ ...q, page: 0 }), l = [first]; for (let i = 1; i < first.pages; i++) l.push(exportSVG({ ...q, page: i })); return l; });
+// Logo en SVG pour les exports, ou le logo PlanWil à défaut.
 const logoDraw = src => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); render(src ? html`<image href=${src} width="140" height="36" preserveAspectRatio="xMaxYMid meet"/>` : html`<g transform="scale(.5)">${tile(false)}<path d=${WORD} fill="#15181b"/></g>`, el); return { el, W: src ? 140 : 127, H: src ? 36 : 32 }; };
+// Export PowerPoint : diapositives dessinées, éventuellement dans un modèle de l'entreprise.
 async function exportPPTX(o, draw = g => slidesOf(o, g), name = expName(o), logo = rep && rep.doc.resource.logo) {
   try { const tpl = o.tpl ? await tplGet(o.tpl) : null, g = tpl ? Pptx.layoutOf(tpl, o.lay) : Pptx.BASE; download(name + '.pptx', await Pptx.build(draw(g), { title: name, author: o.user ? o.name.trim() : '', widthOf: meas, logo: o.logo && !tpl ? logoDraw(logo) : null, tpl, lay: o.lay, keep: o.tplKeep, foot: o.foot.trim() })); }
   catch (e) { console.error(e); toast(o.tpl ? `La présentation n’a pas pu être créée avec le modèle « ${o.tpl} » : ${e.message}` : 'La présentation n’a pas pu être créée.'); }
 }
 /* Modèles PowerPoint : ceux du dossier partagé, et ceux ajoutés pour cette séance. ui.tpls : nom -> { file(), doc } */
 const tplGet = async n => { const t = ui.tpls && ui.tpls.get(n); if (!t) throw new Error('modèle introuvable.'); return t.doc || (t.doc = await Pptx.template(await (await t.file()).arrayBuffer(), n)); };
+// Cherche les modèles PowerPoint dans les dossiers donnés.
 async function tplScan(dirs) { const m = new Map([...(ui.tpls || new Map())].filter(x => x[1].mine)); for (const h of dirs) try { for (const t of await S.templates(h)) if (!m.has(t.name)) { const old = ui.tpls && ui.tpls.get(t.name); m.set(t.name, old && old.doc ? { ...t, doc: old.doc } : t); } } catch (e) { console.warn('modèles', e); } ui.tpls = m; return m; }
+// Ajoute un modèle PowerPoint choisi sur le PC (contrôlé avant d'être gardé).
 async function tplAdd(file) {
   if (!S.isTpl(file.name)) throw new Error('Choisissez un fichier PowerPoint : .potx ou .pptx.'); if (file.size > 1e8) throw new Error('Ce modèle est trop volumineux (100 Mo au plus).');
   const buf = await file.arrayBuffer(), doc = await Pptx.template(buf, file.name); let shared = false; if (live()) { await S.addTemplate(share.dir, file.name, buf); shared = true; } (ui.tpls = ui.tpls || new Map()).set(file.name, { name: file.name, mine: true, file: async () => file, doc }); return { name: file.name, shared };
@@ -900,6 +1104,7 @@ function expRows(o) {
   return m.filter(q => q.rate || (q.lane ? q.items.length || (!q.more && m.some(z => z.p === q.p && z.lane && z.items.length)) : q.t ? on(q.t) : (s => !s || In(s.start, s.end))(famSpan(cal, d, q.p))));
 }
 function drawSkinned(o) { const k = K; K = SKINS.clair; try { return drawExport(o); } finally { K = k; } }      // sur papier ou dans un document : toujours l'apparence claire
+// Dessin d'export : en-tête, échelle, rail du moyen, lignes et barres, légende ; une page par partie.
 function drawExport(o) {
   const d = rep.doc, cal = E.calendar(d.settings), conf = E.conflicts(cal, d), nb = !o.band, box = o.box || null, rw = () => { const l = expRows(o); return nb && ui.view === 'moyen' && !ui.oneP ? l.flatMap(q => q.lane && !q.more ? [{ p: q.p, add: true, head: true, key: 'h' + q.p.id }, q] : [q]) : l; }; let rows = rw(), s = null;
   if (ui.oneP) { const ts = getP(d, ui.oneP).tasks.filter(t => t.moyen && t.dur); s = { start: Math.min(...ts.map(E.S)), end: Math.max(...ts.map(t => E.E(cal, t))) }; }
@@ -927,12 +1132,15 @@ function drawExport(o) {
   el.setAttribute('viewBox', `0 0 ${W} ${H}`); el.setAttribute('width', W); el.setAttribute('height', H); el.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   el.setAttribute('font-family', 'Segoe UI, system-ui, sans-serif'); return { el, W, H, pages, title };
 }
+// Nom de fichier d'un export.
 const expName = o => withView(o, () => 'PlanWil ' + (o.title.trim() || viewName()));
+// Export image PNG.
 function exportPNG(o) {
   const { el, W, H } = exportSVG(o), k = Math.min(2, 16000 / W, 16000 / H), im = new Image();
   im.onload = () => { const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => b ? download(expName(o) + '.png', b) : toast('Image trop grande : réduisez l’échelle puis réessayez.')); };
   im.onerror = () => toast('L’image n’a pas pu être créée.'); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(el));
 }
+// Imprime les éléments donnés, dans une page dédiée à l'impression.
 function printView(o, els, name) {
   const b = document.getElementById('print'), s = document.createElement('style'), p = PAPERS[o.paper] ? o.paper : 'A4 landscape'; s.textContent = `@page{size:${p};margin:8mm}@media print{#print svg{max-height:${PAPERS[p][2]}mm}}`;
   b.replaceChildren(s, ...(els || parts(o).map(q => exportSVG(q).el)).map(el => { const q = document.createElement('div'); q.className = 'pg'; q.append(el); return q; })); const t = document.title; document.title = name || expName(o); setTimeout(() => { window.print(); document.title = t; }, 50);       // le titre sert de nom au PDF
@@ -940,10 +1148,13 @@ function printView(o, els, name) {
 
 /* ---------- planning interactif ---------- */
 let scEl = null, tableW = 0;
+// Zoom en gardant le jour sous la souris (cx) au même endroit.
 const zoomTo = (px, cx) => { const a = ui.r, w = scEl.clientWidth - tableW; cx = cx ?? w / 2; const i = a.i0 + (scEl.scrollLeft + cx) / ui.px; ui.px = Math.min(60, Math.max(.8, px)); ui.keep = { i, cx }; paint(); };
+// Fait défiler le planning jusqu'à un jour (frac : sa place dans la largeur visible).
 const goTo = (day, frac = .25) => { if (!scEl) return; scEl.scrollLeft = ui.r.x(day) - (scEl.clientWidth - tableW) * frac; };
 /* Place à garder à droite pour le nom des dernières activités */
 const labelRoom = (cal, d) => { const ps = ui.view === 'moyen' ? d.projects : shown(d), l = ps.flatMap(p => p.tasks).filter(t => ui.view !== 'moyen' || t.moyen || d.projects.some(p => isMacro(p, t))), e = Math.max(0, ...l.map(t => E.E(cal, t))); return Math.min(360, Math.max(130, ...l.filter(t => E.E(cal, t) > e - 14).map(t => boldW(t.name || '') + 60))); };
+// Cadre le planning pour voir toutes les activités de la vue.
 function fitAll() { const d = rep.doc, cal = E.calendar(d.settings), s = ui.view === 'conf' ? (l => l.length ? { start: Math.min(...l.map(t => E.S(t))), end: Math.max(...l.map(t => E.E(cal, t))) } : null)([...confSet().hot].map(id => find(d, id).t)) : focusIds(d) ? spanOf(cal, shown(d)) : null, x = s ? { a: s.start, b: s.end } : extent(d, cal); if (!x) return; const w = scEl.clientWidth - tableW - labelRoom(cal, d); ui.px = Math.min(40, Math.max(.8, w / (axis(x.a, x.b, 1, visDays(d)).W + 3))); ui.keep = { day: x.a, cx: ui.px * 1.5 }; paint(); }
 
 /* Suite de l'info-bulle : avancement, liens, conflits, début des notes */
@@ -957,6 +1168,7 @@ function tipMore({ p, t }, cal) {
   const inn = new Set([t.id, ...E.desc(p, t.id).map(x => x.id)]), cf = [...new Set(E.conflicts(cal, d).filter(c => inn.has(c.a.t.id) || (c.b && inn.has(c.b.t.id))).map(c => c.b ? (inn.has(c.a.t.id) ? c.b : c.a).p.name : 'indisponibilité'))]; if (cf.length) out.push(['bad', 'Conflit : ' + some(cf)]);
   const n = t.notes.trim().replace(/\s+/g, ' '); if (n) out.push(['nt', n.length > 140 ? n.slice(0, 139) + '…' : n]); return out;
 }
+// Le planning : colonne des noms, échelle, rail du moyen, barres et liens ; glisser, étirer et lier à la souris.
 class Gantt extends Component {
   componentDidMount() { this.ro = new ResizeObserver(() => { const w = scEl.clientWidth; if (w !== this.w) { this.w = w; this.forceUpdate(); } }); this.ro.observe(scEl); scEl.addEventListener('wheel', this.wheel = e => { if (!e.ctrlKey) return; e.preventDefault(); zoomTo(ui.px * (e.deltaY < 0 ? 1.18 : 1 / 1.18), e.clientX - scEl.getBoundingClientRect().left - tableW); }, { passive: false }); this.after(); this.forceUpdate(); }
   componentWillUnmount() { this.ro.disconnect(); }
@@ -1044,6 +1256,7 @@ class Gantt extends Component {
       </div></div></div>`;
   }
 }
+// Ligne d'ajout d'une activité, avec propositions de la base et des modèles.
 function AddRow({ pid, w, drop, parent: into, inline, stay, pad }) {
   const [up, setUp] = useState(0), pp = getP(D(), pid), lr = into || !pp ? null : lastRow(pid), chn = lr ? E.ups(pp, lr).map(t => t.id) : [], parent = into || chn[up] || '', inT = parent && pp && pp.tasks.find(t => t.id === parent);      // up : niveaux remontés avec ⇤
   const [v, set] = useState(''), [i, setI] = useState(null), [shut, setShut] = useState(true), ref = useRef(), box = useRef();
@@ -1058,9 +1271,11 @@ function AddRow({ pid, w, drop, parent: into, inline, stay, pad }) {
     ${list.length > 0 && html`<div class="menu sugg" ref=${box}><div role="listbox" id="sugg" aria-label="Activités enregistrées">${list.map((m, k) => html`<button key=${m.key} id=${'sg' + k} role="option" tabindex="-1" aria-selected=${k === cur} class=${k === cur ? 'on' : ''} onPointerDown=${e => { e.preventDefault(); go(m); }}><span class="nm">${m.name}<small>${m.src.slice(0, 2).join(', ')}${m.src.length > 2 ? ` et ${pl(m.src.length - 2, 'autre')}` : ''}${m.notes ? (m.src.length ? ', ' : '') + 'avec notes' : ''}</small></span><span class="num">${m.dur ? pl(m.dur, 'jour') : 'jalon'}</span><i class=${m.moyen ? 'rl on' : 'rl'} title=${m.moyen ? 'Occupe ' + rep.doc.resource.name : ''}/></button>`)}</div><div class="hint">${cur >= 0 ? 'Entrée pour reprendre cette activité, Échap pour fermer' : '↓ pour choisir, Entrée pour une nouvelle activité'}</div></div>`}</div>`;
 }
 
+// Aide du champ de fin.
 const FINT = 'Changer la fin décale le début, la durée ne change pas. Si vous venez de saisir le début, c’est la durée qui change.';
 /* ---------- panneau d'une activité ---------- */
 const inspW = () => ui.prefs.size.droite ? { width: ui.prefs.size.droite + 'px' } : {};
+// Panneau de l'activité sélectionnée : dates, durée, moyen, configuration, responsable, liens, avancement, notes.
 function Inspector({ conf }) {
   const x = find(D(), ui.sel.id); if (!x) return null; const { p, t } = x, sub = E.kids(p, t.id), lv = E.leaves(p, t.id), mac = sub.length > 0, inn = new Set([t.id, ...E.desc(p, t.id).map(q => q.id)]), path = E.ups(p, t).reverse(), tops = p.tasks.filter(q => !inn.has(q.id) && fits(p, t.id, q.id)), d = D(), cal = E.calendar(d.settings), mine = conf.filter(c => c.a.t.id === t.id || (c.b && c.b.t.id === t.id)), suc = d.projects.flatMap(o => o.tasks.filter(q => q.preds.some(l => l.id === t.id)).map(q => [o, q])), no = E.blocked(E.all(d), t.id), can = [p, ...d.projects.filter(o => o !== p)].map(o => [o, o.tasks.filter(q => !no.has(q.id) && !t.preds.some(l => l.id === q.id))]).filter(o => o[1].length);
   const free = t.moyen && t.dur && mine.length ? E.nextFree(cal, d, p, t, E.S(t)) : null, pl1 = (id, f) => onTask(t.id, q => { f(q.preds.find(l => l.id === id)); });
@@ -1090,8 +1305,11 @@ function Inspector({ conf }) {
 /* ---------- jalons ----------
    Synthèse de tous les jalons : dates, type, état. Un jalon atteint a un avancement de 100 %. */
 const setMil = (id, k) => { onTask(id, t => { t.mil = k; }); const x = find(rep.doc, id); if (x && !ui.page) showMil(x.t); paint(); };
+// Change le symbole d'un jalon ; symAll : pour tous les jalons d'un type.
 const setSym = (id, v) => { onTask(id, t => { if (v) t.sym = v; else delete t.sym; }); paint(); }, symAll = (k, v) => act(d => d.projects.forEach(p => { const ix = E.index(p); p.tasks.forEach(t => { if (!t.dur && !ix.ch.has(t.id) && E.milKind(t) === k) { if (v) t.sym = v; else delete t.sym; } }); }));
+// Bouton du symbole d'un jalon.
 const SymBtn = ({ t }) => html`<button class="symb" title="Changer le symbole" aria-label=${'Symbole de ' + (t.name || 'ce jalon')} onClick=${e => { e.stopPropagation(); openMenu(e, 'sym', t.id); }}><${IcoMil} t=${t}/><i>▾</i></button>`;
+// Menu des symboles de jalon.
 function SymMenu({ id }) {
   const f = find(rep.doc, id), [v, setV] = useState(''), w = symIn(v); if (!f) return null; const t = f.t, k = E.milKind(t), cur = t.sym || ':losange';
   return html`<div class="symm"><div class="mh">Formes</div><div class="symg">${Object.entries(SYMS).map(([q, x]) => html`<button key=${q} class=${cur === ':' + q ? 'on' : ''} title=${x[0]} aria-label=${x[0]} onClick=${() => setSym(id, q === 'losange' ? '' : ':' + q)}><${IcoMil} t=${{ sym: ':' + q }} k=${k}/></button>`)}</div>
@@ -1099,14 +1317,21 @@ function SymMenu({ id }) {
     <form onSubmit=${e => { e.preventDefault(); if (w) { setSym(id, w); setV(''); } }}><input value=${v} aria-label="Votre emoji, ou deux lettres" placeholder="Votre emoji, ou « G2 »" onInput=${e => setV(e.target.value)}/><button class="btn small" disabled=${!w}>Utiliser${w ? ' ' + w : ''}</button></form><p class="who">Windows + ; ouvre la liste des emojis.</p>
     <hr/><button onClick=${() => { symAll(k, t.sym || ''); ui.menu = null; toast(`Symbole appliqué à tous les jalons ${k === 'in' ? 'd’entrée' : 'de sortie'}. Ctrl+Z pour annuler.`); }}>Utiliser pour tous les jalons ${k === 'in' ? 'd’entrée' : 'de sortie'}</button></div>`;
 }
+// Probabilité de tenir la date d'un jalon (vide : non renseignée).
 const setProb = (id, v) => onTask(id, t => { if (v == null) delete t.prob; else t.prob = v; });
 /* Probabilité de tenir la date, en pour cent. Vide : non renseignée */
 const PROBS = [100, 90, 75, 50, 25, 10, 0], probCls = v => v == null ? '' : v < 50 ? 'lo' : v < 80 ? 'md' : 'hi';
+// Choix de la probabilité d'un jalon.
 const ProbPick = ({ v, set, label }) => html`<span class=${'prob ' + probCls(v)}><select value=${v == null ? '' : v} aria-label=${label} title="Probabilité de tenir cette date" onChange=${e => set(e.target.value === '' ? null : +e.target.value)}><option value="" selected=${v == null}>–</option>${[...new Set([...PROBS, ...(v == null ? [] : [v])])].sort((a, b) => b - a).map(x => html`<option key=${x} value=${x} selected=${x === v}>${x} %</option>`)}</select><i><b style=${{ width: (v || 0) + '%' }}/></i></span>`;
+// Marque un jalon atteint ou non.
 const setMilDone = (id, v) => onTask(id, t => { t.done = v ? 100 : 0; });
+// Choix du type de jalon : entrée ou sortie.
 const MilPick = ({ t }) => html`<span class="seg" role="group" aria-label="Type de jalon">${[['in', 'Entrée'], ['out', 'Sortie']].map(([k, l]) => { const on = E.milKind(t) === k; return html`<button key=${k} class=${on ? 'on' : ''} aria-pressed=${on} title=${MIL[k]} onClick=${e => { e.stopPropagation(); setMil(t.id, k); }}><${IcoMil} k=${k}/>${l}</button>`; })}</span>`;
+// État d'un jalon : atteint, en retard, à venir.
 const milState = (cal, t) => { const d = E.S(t), T = E.today(); return t.done >= 100 ? ['ok', 'Atteint'] : d < T ? ['late', `En retard de ${wd(Math.max(1, cal.count(d, T) - (cal.isWork(T) ? 1 : 0)))}`] : d === T ? ['now', 'Aujourd’hui'] : ['next', `Dans ${wd(Math.max(1, cal.count(T, d) - (cal.isWork(T) ? 1 : 0)))}`]; };
+// Tous les jalons du planning, avec leur projet, leur date et leur type.
 const milList = (d, cal) => d.projects.flatMap(p => { const ix = ixOf(p); return p.tasks.filter(t => !t.dur && !ix.ch.has(t.id)).map(t => ({ p, t, d: E.S(t), k: E.milKind(t), st: milState(cal, t), path: ix.ups(t).map(u => u.name).reverse().join(' › ') })); }).sort((a, b) => a.d - b.d);
+// Export Excel de la page des jalons.
 async function exportJal(l, sub) {
   const H = { fill: '#15181b', color: '#ffffff', bold: true, mid: 1 }, G = { bottom: '#e9ecef', mid: 1 }, mil = SKINS.clair.mil, C = { late: '#d3202e', ok: '#555d66' };
   const rows = [{ h: 25, cells: [{ v: `Jalons : ${rep.doc.resource.name}${ui.sim ? ' (simulation)' : ''}`, s: { bold: true, sz: 16, mid: 1 } }] }, { h: 18, cells: [{ v: `Exporté le ${fmt(E.today())}${sign() ? ' par ' + sign() : ''}${sub}`, s: { color: '#555d66', mid: 1 } }] }, { h: 24, cells: ['Date', 'Type', 'Jalon', 'Projet', 'Macro-activité', 'Probabilité', 'État', 'Notes'].map(v => ({ v, s: H })) },
@@ -1121,7 +1346,9 @@ function MilLine({ l, cal }) {
     ${ps.map((p, i) => { const y = SC + i * H, m = l.filter(x => x.p === p), sb = p.parent && ps.some(q => q.id === p.parent) ? 14 : 0; return html`<g key=${p.id}><line x1="0" x2=${w} y1=${y + H - .5} y2=${y + H - .5} stroke=${K.hair}/><rect x=${2 + sb} y=${y + 10} width="10" height="10" rx="2" fill=${col(p)}/><text x=${19 + sb} y=${y + 19.5} font-size="13" font-weight="600" fill=${K.ink}>${cut(p.name, NW - 34 - sb)}</text>
       ${m.map((x, j) => { const cx = NW + r.x(x.d) + px / 2, nx = m[j + 1] ? NW + r.x(m[j + 1].d) + px / 2 : w, tx = cut(x.t.name || 'Sans nom', nx - cx - 24), ent = x.k === 'in'; return html`<g key=${x.t.id} class="mlm" data-t=${x.t.id} tabindex="0" role="button" onClick=${() => goSel(x.t.id)} onKeyDown=${e => { if (e.key === 'Enter') goSel(x.t.id); }}><title>${`${MIL[x.k]} : ${x.t.name || 'Sans nom'}, ${fmt(x.d, 'l')}. ${x.st[1]}`}</title>${milDraw(x.t, x.k, cx, y + 15, 8, { stroke: x.st[0] === 'late' ? K.crit : null, sw: x.st[0] === 'late' ? 3 : null, op: x.t.done >= 100 ? .45 : 1 })}${tx && html`<text x=${cx + 13} y=${y + 19.5} font-size="12" fill=${x.t.done >= 100 ? K.soft : K.ink}>${tx}</text>`}</g>`; })}</g>`; })}</svg></div>`;
 }
+// Filtres par défaut de la page des jalons.
 const JF0 = { k: '', st: '', p: '', by: 'p' };
+// Page des jalons : liste filtrable et triable, état, probabilité, export.
 function Jalons({ cal }) {
   const d = rep.doc, f = ui.jf || (ui.jf = JF0), set = (k, v) => { ui.jf = { ...ui.jf, [k]: v }; paint(); }, all = milList(d, cal), pr = getP(d, f.p), fam = pr && new Set(E.fam(d, pr).map(p => p.id)), base = all.filter(x => (!fam || fam.has(x.p.id)) && (!f.st || (f.st === 'ok' ? x.st[0] === 'ok' : f.st === 'late' ? x.st[0] === 'late' : x.st[0] === 'next' || x.st[0] === 'now'))), l = base.filter(x => !f.k || x.k === f.k), n = k => base.filter(x => x.k === k).length, late = all.filter(x => x.st[0] === 'late').length;
   const byP = f.by === 'p'; if (byP) { const o = new Map(d.projects.map((p, i) => [p.id, i])); l.sort((a, b) => o.get(a.p.id) - o.get(b.p.id) || a.d - b.d); }
@@ -1144,6 +1371,7 @@ function Jalons({ cal }) {
         ${l.map(x => { const { t, p } = x, g = byP ? p.id : E.parts(x.d).y * 12 + E.parts(x.d).m, h = g !== grp, no = byP && shut.has(p.id); grp = g; if (no && !h) return null; return html`${h && html`<tr class="jg" key=${'g' + g}><td colspan="9">${byP ? html`<button class="jfo" aria-expanded=${!no} title=${no ? 'Afficher ses jalons' : 'Replier ses jalons'} aria-label=${(no ? 'Afficher les jalons de ' : 'Replier les jalons de ') + p.name} onClick=${() => fold([p.id], !no)}>${no ? '▸' : '▾'}</button><button class="linkb" title="Ouvrir ce projet" onClick=${() => { ui.view = p.id; ui.sel = null; paint(); }}><${Name} p=${p}/></button><small> ${pl(l.filter(q => q.p === p).length, 'jalon')}</small>${no && sum(l.filter(q => q.p === p))}` : ML[E.parts(x.d).m] + ' ' + E.parts(x.d).y}</td></tr>`}${!no && html`<tr key=${t.id} data-jal=${t.id} class=${x.st[0]}><td><div class="jn"><${SymBtn} t=${t}/><div class="grow"><${Field} class="nm" value=${t.name} title=${t.name} placeholder="Sans nom" aria-label="Nom du jalon" set=${v => onTask(t.id, q => { q.name = v; }, 'n' + t.id)}/>${x.path && html`<small title="Macro-activité">${x.path}</small>`}</div></div></td><td><${Field} type="date" value=${t.start} aria-label=${'Date de ' + t.name} set=${v => { setStart(t.id, E.fromISO(v)); ui.reveal = null; }}/></td><td><${MilPick} t=${t}/></td>${!byP && html`<td><span class="jp"><span class="chip" style=${{ background: col(p) }}/><select value=${p.id} aria-label=${'Projet de ' + t.name} title="Changer de projet" onChange=${e => { moveToProject([t.id], e.target.value); ui.page = 'jal'; ui.reveal = null; paint(); }}>${d.projects.map(q => html`<option key=${q.id} value=${q.id} selected=${q.id === p.id}>${(q.parent ? '\u00a0\u00a0\u00a0' : '') + q.name}</option>`)}</select></span></td>`}<td><${ProbPick} v=${t.prob} set=${v => setProb(t.id, v)} label=${'Probabilité de ' + t.name}/></td><td><input type="checkbox" checked=${t.done >= 100} aria-label=${t.name + ' est atteint'} onChange=${e => setMilDone(t.id, e.target.checked)}/></td><td class="st" title=${x.st[1]}>${x.st[1].replace(/ ouvrés?$/, '')}</td><td class="no"><${Field} area rows="1" value=${t.notes} placeholder="Ajouter une note" aria-label=${'Note de ' + t.name} set=${v => onTask(t.id, q => { q.notes = v; }, 'o' + t.id)}/></td><td class="ac"><button class="ico" title="Voir ce jalon dans son projet" aria-label=${'Ouvrir ' + t.name} onClick=${() => goSel(t.id)}>↗</button><button class="ico" title="Supprimer ce jalon" aria-label=${'Supprimer ' + t.name} onClick=${() => delTask(t.id)}>✕</button></td></tr>`}`; })}</tbody></table>`}</div>`;
 }
 
+// Panneau de la sélection multiple : décaler, déplacer, moyen, responsable, supprimer.
 function MultiPanel({ ids }) {
   const d = D(), cal = E.calendar(d.settings), xs = ids.map(id => find(d, id)), a = Math.min(...xs.map(x => E.S(x.t))), b = Math.max(...xs.map(x => E.E(cal, x.t))), lv = xs.filter(x => x.t.dur), on = lv.filter(x => (isMacro(x.p, x.t) ? E.leaves(x.p, x.t.id).every(k => k.moyen || !k.dur) : x.t.moyen)).length;
   return html`<aside class="insp multi" style=${inspW()}><div class="hd"><b class="grow">${pl(ids.length, 'activité')} sélectionnées</b><button class="ico" aria-label="Fermer" onClick=${() => select(null)}>✕</button></div><div class="fld">Du ${fmt(a, 'l')}<br/>au ${fmt(b, 'l')}</div>
@@ -1156,7 +1384,9 @@ function MultiPanel({ ids }) {
 /* ---------- bas de la vue Moyen ---------- */
 /* Ignorer le conflit entre une activité et une indisponibilité du moyen, ou le signaler de nouveau */
 const ignoreConf = (l, on) => { act(d => { for (const c of l) { const f = find(d, c.a.t.id), k = d.resource.closures.find(x => x.id === c.closure.id); if (f && k) E.setIgnore(d, f.t, k, on); } }); toast(on ? `${l.length > 1 ? `${l.length} conflits ignorés` : 'Conflit ignoré'}. Ctrl+Z pour annuler.` : 'Le conflit est de nouveau signalé.'); };
+// Aide de « Ignorer cette indisponibilité ».
 const IGNT = 'L’activité garde ses dates et peut occuper le moyen pendant cette période';
+// Zone du bas : conflits, indisponibilités, configurations du moyen.
 function Lower({ conf, only }) {
   const d = D(), cal = E.calendar(d.settings), T = E.today(), bk = E.bookings(cal, d), seq = [...byMacro(cal, bk).map(b => ({ b, start: b.start, end: b.end })), ...E.closuresOf(d).map(c => ({ c: c.c, start: c.start, end: c.end }))].filter(q => q.end >= T).sort((a, b) => a.start - b.start), rows = []; let cur = cal.next(T);
   for (const q of seq) { if (q.start > cur) { const n = cal.count(cur, q.start - 1); if (n) rows.push({ free: n, s: cur, e: cal.prev(q.start - 1) }); } rows.push(q); cur = Math.max(cur, cal.next(q.end + 1)); }
@@ -1184,7 +1414,9 @@ function Confs({ d, cal }) {
 /* ---------- mise à jour ----------
    À l'ouverture, une fois par jour au plus (réglage « maj »), et à la demande : PlanWil lit le numéro de la dernière version sur GitHub et n'envoie rien du planning. */
 const VERSION = '__VERSION__', REPO = 'abarthau/PlanWil', SITE = 'https://github.com/' + REPO;
+// Lit un numéro de version « 1.2.3 ».
 const verNum = s => { const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(s).trim()); return m ? [+m[1], +m[2], +(m[3] || 0)] : null; };
+// La version a est-elle plus récente que b ?
 const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
 async function latestVersion(published) {       // published : seulement les versions publiées, sans message d'erreur
   const get = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 10000); try { const r = await fetch(u, { cache: 'no-store', credentials: 'omit', signal: c.signal }); return r.ok ? await r.json() : { status: r.status }; } catch (e) { return { status: 0 }; } finally { clearTimeout(t); } };
@@ -1193,24 +1425,31 @@ async function latestVersion(published) {       // published : seulement les ver
   const b = await get(`https://raw.githubusercontent.com/${REPO}/main/package.json`), vb = verNum(b.version); if (vb) return { v: vb, url: SITE + '/blob/main/PlanWil.html' };   // aucune version publiée : celle du dépôt
   return { error: a.status === 0 && b.status === 0 ? 'GitHub est injoignable depuis ce poste. Vérifiez la connexion ; certaines entreprises bloquent ce site.' : b.status === 404 ? 'Aucune version n’est publiée sur GitHub.' : 'GitHub n’a pas répondu correctement. Réessayez dans quelques minutes.' };
 }
+// Recherche de mise à jour à l'ouverture (une fois par jour au plus, si l'option est cochée).
 async function checkAtStart() {
   if (ui.prefs.maj === false) return; let k = await S.idb.get('maj'); const day = E.today();
   if (!k || k.day !== day || !Array.isArray(k.v)) { const r = await latestVersion(true); if (!r) return; k = { day, v: r.v }; S.idb.set('maj', k); }       // hors connexion : on réessaiera à la prochaine ouverture
   if (ui.prefs.maj !== false && newer(k.v, verNum(VERSION))) { ui.maj = k.v.join('.'); paint(); }
 }
+// Bandeau « Mise à jour disponible ».
 const UpdBar = () => ui.maj ? html`<div class="simb updb" role="status"><b>Mise à jour disponible</b><span class="grow">La version ${ui.maj} de PlanWil est publiée. Vous utilisez la ${VERSION}.</span><button class="btn small pri" onClick=${() => openUpd('go')}>Mettre à jour…</button><button class="btn small" onClick=${() => openUpd('news')}>Voir les nouveautés</button><button class="btn small" onClick=${() => { ui.maj = null; paint(); }}>Plus tard</button></div>` : null;
+// Ouvre le dialogue de mise à jour à une étape donnée.
 const openUpd = (step, v) => { if (v) ui.maj = v; ui.updStep = step; ui.dlg = 'maj'; paint(); };
 /* Remplacement du fichier PlanWil.html par celui d'une version publiée.
    Le navigateur ne dit pas où est rangé le fichier ouvert : l'utilisateur désigne son dossier, retenu pour la fois suivante. */
 const RAW = v => `https://raw.githubusercontent.com/${REPO}/v${v}/`;
+// Nom du fichier PlanWil ouvert (pour le remplacer à l'identique).
 const toolName = () => { const n = location.protocol === 'file:' ? decodeURIComponent(location.pathname.split('/').pop() || '') : ''; return /\.html?$/i.test(n) ? n : 'PlanWil.html'; };
+// Empreinte SHA-256 d'un fichier, en hexadécimal.
 const sha256 = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
+// Version écrite en tête d'un fichier PlanWil.html.
 const headOf = b => { const m = /^<!DOCTYPE html>\s*<!--\s*PlanWil (\d+\.\d+\.\d+) /.exec(new TextDecoder().decode(b.slice(0, 200))); return m ? m[1] : null; };
 async function fetchTool(v) {                     // téléchargé, puis comparé à l'empreinte que GitHub a calculée pour le fichier publié
   const net = async (u, f) => { let r; try { r = await fetch(u, { cache: 'no-store', credentials: 'omit' }); } catch (e) { throw new Error('GitHub est injoignable depuis ce poste. Rien n’a été modifié.'); } if (!r.ok) throw new Error(`GitHub n’a pas répondu correctement (erreur ${r.status}). Rien n’a été modifié.`); return f(r); };
   const rel = await net(`https://api.github.com/repos/${REPO}/releases/tags/v${v}`, r => r.json()), a = (Array.isArray(rel.assets) ? rel.assets : []).find(x => x && x.name === 'PlanWil.html'), want = a && /^sha256:([0-9a-f]{64})$/.exec(a.digest || ''); if (!want) throw new Error('GitHub ne donne pas l’empreinte de cette version : impossible de la vérifier. Rien n’a été modifié.');
   const b = await net(RAW(v) + 'PlanWil.html', r => r.arrayBuffer()); if (await sha256(b) !== want[1] || headOf(b) !== v) throw new Error('Le fichier téléchargé ne correspond pas à la version publiée. Rien n’a été modifié.'); return b;
 }
+// Choisit le dossier où se trouve PlanWil.html, pour la mise à jour.
 async function pickTool() {
   const name = toolName(); let dir = await S.idb.get('outil');
   const ours = async d => { try { const b = await (await (await d.getFileHandle(name)).getFile()).arrayBuffer(); return headOf(b) === VERSION ? b : null; } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeError') return null; throw e; } }, ask = async d => { if (d.queryPermission && await d.queryPermission({ mode: 'readwrite' }) !== 'granted' && await d.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(), { name: 'NotAllowedError' }); };
@@ -1229,6 +1468,7 @@ async function installTool(v, say) {
 }
 /* CHANGELOG.md de la version publiée : les rubriques plus récentes que la version utilisée */
 const newsOf = (text, cur) => { const out = []; let k = null; for (const l of String(text).slice(0, 200000).split(/\r?\n/)) { const h = /^##\s+(\S+)/.exec(l); if (h) { const v = verNum(h[1]); k = v && newer(v, cur) ? { v: h[1], l: [] } : null; if (k) out.push(k); } else if (k && l.trim()) { const i = /^\s*[-*]\s+(.*)/.exec(l); k.l.push((i ? i[1] : l.trim()).replace(/\*\*|`/g, '')); } } return out; };
+// Dialogue de mise à jour : télécharger la nouvelle version, vérifier son empreinte, remplacer PlanWil.html.
 function UpdateDialog({ close }) {
   const v = ui.maj || VERSION, [step, setStep] = useState(ui.updStep || 'go'), [st, setSt] = useState({}), [news, setNews] = useState(null), busy = !!st.say, on = useRef(true), link = html`<a class="btn" href=${SITE + '/releases/tag/v' + v} target="_blank" rel="noopener noreferrer">Voir sur GitHub</a>`; useEffect(() => () => { on.current = false; }, []);
   useEffect(() => { if (step !== 'news' || news) return; fetch(RAW(v) + 'CHANGELOG.md', { credentials: 'omit' }).then(r => r.ok ? r.text() : Promise.reject()).then(t => { const l = newsOf(t, verNum(VERSION)); if (on.current) setNews(l.length ? l : 'none'); }).catch(() => on.current && setNews('err')); }, [step]);
@@ -1242,6 +1482,7 @@ function UpdateDialog({ close }) {
     <div role="status">${st.say && html`<p><b>${st.say}</b></p>`}${st.err && html`<p class="err">${st.err}</p>`}</div>
     <div class="end">${done ? html`<button type="button" class="btn" onClick=${close}>Plus tard</button><button type="button" class="btn pri" onClick=${() => location.reload()}>Relancer PlanWil</button>` : html`${link}<span class="grow"/><button type="button" class="btn" disabled=${busy} onClick=${close}>${step === 'news' ? 'Fermer' : 'Annuler'}</button>${step === 'news' ? html`<button type="button" class="btn pri" onClick=${() => setStep('go')}>Mettre à jour…</button>` : html`<button type="button" class="btn" disabled=${busy} onClick=${() => setStep('news')}>Voir les nouveautés</button><button type="button" class="btn pri" disabled=${busy || !canShare} onClick=${go}>${st.err ? 'Réessayer' : 'Choisir le dossier et mettre à jour'}</button>`}`}</div><//>`;
 }
+// Bloc « Rechercher une mise à jour » des réglages.
 function Update() {
   const [s, set] = useState(null), cur = verNum(VERSION), on = useRef(true); useEffect(() => () => { on.current = false; }, []);
   const go = async () => { set('wait'); const r = await latestVersion(); if (on.current) set(r); }, up = s && s.v && newer(s.v, cur);
@@ -1263,15 +1504,22 @@ function Menu() {
   else c = html`${I(share ? 'Ouvrir un autre dossier…' : 'Enregistrer dans un dossier partagé…', () => { if (!me) ui.dlg = 'who'; else connect(); }, { off: !canShare })}${share && I('Synchroniser maintenant', () => share.sync())}${recents().some(q => q !== ui.space) && html`<hr/><div class="mh">Plannings récents</div>${recents().filter(q => q !== ui.space).map(q => html`<button key=${q.id} class="rec" title=${spaceInfo(q)} onClick=${() => { ui.menu = null; if (!me) me = ui.users[0] || ''; connect(q.handle); }}>${q.title || q.handle.name}<small>${spaceInfo(q)}</small></button>`)}`}<hr/>${I('Télécharger une copie', saveCopy)}${I('Restaurer une sauvegarde…', restore)}<hr/>${I('Activités enregistrées', () => { ui.dlg = 'lib'; })}`;
   const up = m.kind === 'file' || m.kind === 'more'; return html`<div class="veil" onPointerDown=${close}/><div class=${'menu' + (m.kind === 'more' ? ' more' : '')} style=${up ? { left: m.x, bottom: innerHeight - m.up + 4 } : { left: Math.min(m.x, innerWidth - 240), top: m.y }}>${c}</div>`;
 }
+// Dialogue « Votre nom » : nom affiché dans le journal et pour la présence.
 function Dialog() {
   const ref = useRef(); useEffect(() => { ref.current.showModal(); }, []); const close = () => { ui.dlg = null; paint(); }, [n, setN] = useState(me);
   return html`<dialog ref=${ref} class="dlg" onCancel=${close}><h2>Votre nom</h2><div class="f">Il indique à vos collègues qui a modifié le planning.<input value=${n} list="users2" autocomplete="off" onInput=${e => setN(e.target.value)} style="margin-top:8px"/><datalist id="users2">${(ui.users || []).map(u => html`<option value=${u}/>`)}</datalist></div><div class="end"><button class="btn" onClick=${close}>Annuler</button><button class="btn pri" disabled=${!n.trim()} onClick=${() => { me = n.trim(); close(); connect(); }}>Choisir le dossier</button></div></dialog>`;
 }
+// Petit aperçu d'une apparence, dans les réglages.
 const SkinArt = ({ k }) => html`<svg viewBox="0 0 120 66" width="100%" aria-hidden="true"><rect width="120" height="66" fill=${k.paper}/><rect width="28" height="66" fill=${k.side}/><rect x="5" y="8" width="16" height="3" rx="1" fill=${k.sideink}/><rect x="4" y="16" width="20" height="7" rx="2" fill=${k.sideon}/><rect x="7" y="18.5" width="11" height="2" fill=${k.sideink}/><rect x="7" y="28" width="11" height="2" fill=${k.sidesoft}/><rect x="28" y="10" width="92" height="12" fill=${k.rail}/><rect x="46" y="12.5" width="24" height="7" rx="1.5" fill=${PAL[1]}/><rect x="74" y="12.5" width="30" height="7" rx="1.5" fill=${PAL[0]}/><rect x="92" y="22" width="12" height="44" fill=${k.off}/><rect x="36" y="28" width="22" height="7" rx="1.5" fill=${k.ink} opacity=".28"/><rect x="60" y="40" width="26" height="7" rx="1.5" fill=${PAL[2]}/><rect x="60" y="48.5" width="26" height="1.5" fill=${k.mark}/><path d="M58 31.5h6v7" fill="none" stroke=${k.soft}/><rect x="34" y="4" width="26" height="2.5" fill=${k.ink}/></svg>`;
+// Case à cocher avec texte d'aide.
 const Check = ({ on, set, children, help }) => html`<label class="ckl opt"><input type="checkbox" checked=${on !== false && !!on} onChange=${e => set(e.target.checked)}/><span>${children}${help && html`<small>${help}</small>`}</span></label>`;
+// Niveaux de détail proposés à l'export.
 const DETAILS = [['ecran', 'Comme à l’écran'], ['projets', 'Projets seulement'], ['macros', 'Macro-activités'], ['n2', 'Jusqu’au niveau 2'], ['n3', 'Jusqu’au niveau 3'], ['n4', 'Jusqu’au niveau 4'], ['tout', 'Toutes les activités']], SCALES = [['ecran', 'Comme à l’écran'], ['page', 'Ajustée à la page'], ['jours', 'Jours'], ['semaines', 'Semaines'], ['mois', 'Mois']];
+// Liste déroulante avec son libellé.
 const Pick = ({ label, v, set, list }) => html`<label class="line"><span>${label}</span><select value=${v} onChange=${e => set(e.target.value)}>${list.map(([k, l]) => html`<option key=${k} value=${k} selected=${k === v}>${l}</option>`)}</select></label>`;
+// Cases des éléments à faire figurer dans un export (logo, date, légende…).
 const ExpChecks = ({ o, set, logo, keys }) => html`<div class="chk2">${[['logo', logo || (rep.doc.resource.logo ? 'Votre logo' : 'Logo PlanWil')], ['date', 'Date du jour'], ['user', 'Nom de la personne'], ['legend', 'Légende'], ['links', 'Liens entre activités'], ['mil', 'Jalons'], ['crit', 'Chemin critique'], ['today', 'Commencer à aujourd’hui'], ['band', 'Colonne des noms'], ['split', 'Une page par projet']].filter(x => !keys || keys.includes(x[0])).map(([k, l]) => html`<${Check} key=${k} on=${k === 'mil' ? o.mil !== false : o[k]} set=${v => set(k, v)}>${l}<//>`)}</div>`;
+// Niveau le plus profond d'un planning ; detOk : ce niveau de détail a-t-il un sens pour ces plannings ?
 const deepest = d => Math.max(1, ...d.projects.flatMap(p => p.tasks.map(t => ixOf(p).ups(t).length + 1))), detOk = (k, ds) => !/^n\d$/.test(k) || ds.some(d => deepest(d) > +k[1]);      // niveaux proposés : seulement ceux qui existent
 /* Aperçu : le même dessin que l'export. Une diapositive montre le titre et le planning à leur place ; le décor du modèle n'est pas dessiné. */
 function slideArt(q, g, logo) {
@@ -1279,7 +1527,9 @@ function slideArt(q, g, logo) {
   el.setAttribute('viewBox', `0 0 ${g.w / z} ${g.h / z}`); el.setAttribute('font-family', 'Segoe UI, system-ui, sans-serif'); const t = document.createElementNS('http://www.w3.org/2000/svg', 'text'), fs = Math.min(20, g.title.h / z * .8); t.setAttribute('x', g.title.x / z); t.setAttribute('y', (g.title.y + g.title.h / 2) / z + fs * .35); t.setAttribute('font-size', fs); t.setAttribute('font-weight', 600); t.setAttribute('fill', '#15181b'); t.textContent = cut(q.title, g.title.w / z * 12 / fs / 1.1); el.append(t);
   put(q, g.area); if (logo) put(logo, g.logo, true); return { el };
 }
+// Donne la géométrie du modèle PowerPoint choisi.
 const withTpl = (T, f) => f(T.geo);
+// Affiche les pages d'un aperçu dans leur cadre.
 const showPrev = (box, l) => { if (box) box.replaceChildren(...l.map(q => { q.el.style.width = '100%'; q.el.style.height = 'auto'; return q.el; })); };
 /* Choix du modèle : ceux des dossiers (dirs) et ceux ajoutés ici. Renvoie aussi la disposition à utiliser pour l'aperçu. */
 function useTpl(o, set, dirs) {
@@ -1294,13 +1544,16 @@ function useTpl(o, set, dirs) {
     <div role="status">${st.wait ? html`<p class="who">Lecture du modèle…</p>` : st.err ? html`<p class="err">${st.err}</p>` : st.ok ? html`<p class="who">${st.ok}</p>` : ''}</div>`;
   return { view, geo, out: has ? o.tpl : '', tpl: !!doc, busy: !!st.wait || (has && !doc && !st.err), bad: has && !doc && !!st.err };
 }
+// Choix de l'aperçu : image et PDF, ou PowerPoint.
 const ModePick = ({ m, set }) => html`<span class="grp pmode" role="group" aria-label="Aperçu">${[['doc', 'Image et PDF'], ['ppt', 'PowerPoint']].map(([k, l]) => html`<button type="button" class=${m === k ? 'on' : ''} aria-pressed=${m === k} onClick=${() => set(k)}>${l}</button>`)}</span>`;
+// Aperçu d'un export, page par page.
 function Preview({ o, mode, T }) {
   const ref = useRef(), key = JSON.stringify([o, mode, T.geo.key, T.tpl]); useEffect(() => { const t = setTimeout(() => showPrev(ref.current, mode === 'ppt' ? slidesOf(o, T.geo).map(q => slideArt(q, T.geo, o.logo && !T.tpl && logoDraw(rep.doc.resource.logo))) : parts(o).map(exportSVG)), 60); return () => clearTimeout(t); }, [key]);
   return html`<div class="prev multi" ref=${ref}/>`;
 }
 /* Cases toujours visibles, et celles du volet replié */
 const EXK1 = ['today', 'split', 'band'], EXK2 = ['logo', 'date', 'user', 'legend', 'links', 'mil', 'crit'];
+// Dialogue d'export : vue, projets, période, détail, papier, format, aperçu.
 function ExportDialog({ close }) {
   const [o, setO] = useState(expStart), [mode, setMode] = useState(() => o.tpl ? 'ppt' : 'doc'), set = (k, v, more) => { if (k === 'tpl' && v) setMode('ppt'); setO(x => ({ ...x, [k]: v, ...more })); }, T = useTpl(o, set, share ? [{ id: 'ici', h: share.dir }] : []), d = rep.doc, moy = o.view === 'moyen', one = !!getP(d, o.view), run = k => { EXPF[k][1](O); expSave(o); close(); }, [fv, setFv] = useState(null), fl = favs();
   const dets = DETAILS.filter(([k]) => (k !== 'projets' || !(moy || one)) && detOk(k, [d])), det = dets.some(x => x[0] === o.detail) ? o.detail : 'macros', O = { ...o, detail: det, tpl: T.out, pick: o.view === 'some' ? (o.pick || []).filter(id => getP(d, id)) : undefined }, none = o.view === 'some' && !O.pick.length;
@@ -1326,10 +1579,15 @@ function ProjPick({ l, set }) {
 }
 /* Aide et À propos : lisibles sans connexion ; les liens ouvrent le wiki ou GitHub dans un autre onglet */
 const Ext = ({ to, children }) => html`<a class="ext" href=${SITE + to} target="_blank" rel="noopener noreferrer">${children}</a>`;
+// Carte de section dans les réglages.
 const Sec = ({ t, children }) => html`<section class="pcard"><h3>${t}</h3>${children}</section>`;
+// Raccourcis clavier, pour l'aide.
 const KEYS = [['Ctrl + F', 'Rechercher une activité ou un projet'], ['Ctrl + Entrée', 'Dans la revue : valider et passer au suivant'], ['Entrée', 'Ajouter l’activité saisie'], ['← →', 'Avancer ou reculer la sélection d’un jour ouvré'], ['Maj + ← →', 'Même chose, avec la suite'], ['Alt + →', 'Ranger dans l’activité du dessus'], ['Alt + ←', 'Remonter d’un niveau'], ['Ctrl + D', 'Dupliquer'], ['Suppr', 'Supprimer'], ['Ctrl + Z, Ctrl + Y', 'Annuler, rétablir'], ['Échap', 'Fermer, annuler la sélection']];
+// Gestes à la souris, pour l'aide.
 const MOUSE = [['Glisser une barre', 'Déplacer l’activité'], ['Glisser le bord droit', 'Changer la durée'], ['Glisser le rond à droite', 'Créer un lien'], ['Maj + glisser', 'Entraîner la suite'], ['Ctrl ou Maj + clic sur des lignes', 'Sélectionner plusieurs activités'], ['Ctrl + clic sur un projet', 'Afficher plusieurs projets'], ['Ctrl + molette', 'Changer l’échelle']];
+// Tableau de raccourcis ou de gestes.
 const Keys = ({ l, kbd }) => html`<table class="keys"><tbody>${l.map(([k, v]) => html`<tr key=${k}><th scope="row">${kbd ? html`<kbd>${k}</kbd>` : k}</th><td>${v}</td></tr>`)}</tbody></table>`;
+// Questions fréquentes de l'aide.
 const QA = [
   ['Comment ajouter une liste préparée dans Excel ?', 'Copiez les cellules dans Excel, puis collez-les dans la case « Ajouter une activité » du projet. PlanWil montre ce qu’il a compris avant d’ajouter.'],
   ['Comment réserver le moyen sans être sûr ?', 'Cliquez sur l’activité et cochez « Réservation à confirmer ». Elle s’affiche en pointillés et ne crée pas de conflit. Décochez la case quand c’est confirmé.'],
@@ -1342,6 +1600,7 @@ const QA = [
   ['Comment régler un conflit ?', 'Ouvrez la vue du moyen : chaque conflit propose de décaler une activité. « Résoudre automatiquement » prépare une simulation, que vous pouvez vérifier avant de l’appliquer.'],
   ['J’ai fait une erreur', 'Ctrl + Z annule vos dernières modifications. Le Journal montre qui a changé quoi. Une copie du planning est gardée chaque jour dans le dossier partagé.'],
   ['« Non enregistré » ou « Dossier injoignable »', 'Dans l’exemple, rien n’est enregistré : cliquez sur « Non enregistré », en bas à gauche, pour choisir un dossier. Si le dossier partagé ne répond plus, vos modifications restent sur votre poste et partent dès son retour.']];
+// Page d'aide des réglages.
 const Help = () => html`<${Sec} t="Bien démarrer"><ol class="steps"><li><b>Créez un projet</b> avec « + Nouveau projet », vide ou à partir d’un modèle.</li><li><b>Tapez le nom d’une activité</b> sous la liste, puis Entrée. Indiquez sa durée en jours ouvrés.</li><li><b>Cochez « Moyen »</b> si elle occupe ${rep.doc.resource.name}.</li><li><b>Liez les activités</b> en glissant le rond à droite d’une barre vers une autre.</li><li><b>Ouvrez « ${rep.doc.resource.name} »</b>, en haut à gauche, pour voir qui l’occupe et régler les conflits.</li></ol><//>
   <${Sec} t="Lire le planning"><ul class="legend"><li><i class="k full"/>Occupe ${rep.doc.resource.name}</li><li><i class="k lite"/>Ne l’occupe pas</li><li><i class="k pv"/>Réservation à confirmer</li><li><i class="k confl"/>Conflit</li><li><i class="k" style=${{ width: '30px', height: '13px', background: shutBg() }}/>${rep.doc.resource.name} indisponible</li><li><i class="critk"/>Chemin critique</li><li><${IcoMil} k="in"/>Jalon d’entrée</li><li><${IcoMil} k="out"/>Jalon de sortie</li><li><i class="k auj"/>Aujourd’hui</li></ul><//>
   <${Sec} t="Questions fréquentes">${QA.map(([q, a]) => html`<details key=${q}><summary>${q}</summary><p>${a}</p></details>`)}<//>
@@ -1353,6 +1612,7 @@ function Wipe() {
   const go = async () => { if (share) { await share.flush(); if (share.dirty) return setErr('Le dossier ne répond pas, et des modifications n’y sont pas encore enregistrées. Réessayez quand il sera accessible.'); await share.close(); share.dirty = false; } ui.sim = null; if (!await S.idb.wipe()) return setErr('L’effacement a échoué. Fermez les autres onglets de PlanWil, puis réessayez.'); location.reload(); };
   return !ask ? html`<button type="button" class="btn small" onClick=${() => setAsk(true)}>Effacer mes données de ce navigateur…</button>` : html`<div class="note"><p style="margin:0 0 6px">Ce navigateur oubliera votre nom, vos préférences, vos exports favoris et la liste de vos plannings. Les plannings restent dans leur dossier. Des modifications faites hors connexion sur un autre planning, et jamais envoyées, seraient perdues.</p>${err && html`<p class="err">${err}</p>`}<button type="button" class="btn small danger" onClick=${go}>Effacer</button> <button type="button" class="btn small" onClick=${() => setAsk(false)}>Annuler</button></div>`;
 }
+// Page « À propos » : version, mise à jour, vos données, sécurité, licence.
 const About = () => html`<section class="pcard about"><${Logo} h=${46} dark=${K.dark}/><p>Planning de type Gantt pour plusieurs projets qui partagent un même moyen.</p><${Update}/></section>
   <${Sec} t="Vos données"><dl class="facts"><dt>Planning ouvert</dt><dd>${share ? html`Dossier « ${share.dir.name} »` : 'Exemple, non enregistré'}</dd><dt>Votre nom</dt><dd>${me || 'Non renseigné'}</dd></dl><p>Le planning reste dans votre dossier partagé, avec une copie de travail dans ce navigateur. Il n’y a ni serveur, ni compte, ni statistiques. PlanWil ne contacte Internet que pour chercher une mise à jour, et n’envoie rien de votre planning.</p><${Wipe}/><p class="cyber"><b>Sécurité et tests.</b> La page n’exécute que le code de PlanWil, reconnu à son empreinte : un texte, un fichier ou un script ajouté ne peut pas devenir du code. Les recommandations de l’ANSSI pour la sécurité dans le navigateur sont suivies une à une. Avant chaque version, GitHub la reconstruit à partir du code public et la soumet à plus d’un millier de vérifications, dont des plannings piégés et des tentatives d’injection ; une seule erreur, et rien n’est publié. Ce n’est pas une certification.</p><p class="links"><${Ext} to="/wiki/Protection-des-donnees">Où sont vos données<//><${Ext} to="/wiki/Securite">Sécurité : protections et limites<//><${Ext} to="/wiki/Grille-ANSSI">Grille ANSSI<//><${Ext} to="/wiki/Tests-avant-publication">Tests avant publication<//></p><//>
   <${Sec} t="Licence"><p>PlanWil est un logiciel libre sous licence MIT, © 2026 abarthau. Vous pouvez l’utiliser, le copier et le modifier, y compris en entreprise, en conservant la mention de licence. Il est fourni sans garantie.</p><p>Il contient Preact (licence MIT), HTM (licence Apache 2.0) et le dictionnaire français « Classique » d’Olivier R. et de ses contributeurs (licence MPL 2.0, grammalecte.net).</p><p class="links"><${Ext} to="/blob/main/LICENSE">Texte de la licence<//></p><//>
@@ -1381,7 +1641,9 @@ function useFolders({ mode = 'read', one = false, not = null } = {}) {
   };
   return { l, put, load, tick, add, err };
 }
+// Liste de plannings à cocher (export de plusieurs plannings).
 const Folders = ({ l, tick, add, err, one, info }) => html`${l.length > 0 && html`<ul class="mlist" role=${one ? 'radiogroup' : undefined}>${l.map(e => html`<li key=${e.id}><label><input type=${one ? 'radio' : 'checkbox'} name=${one ? 'fold' : undefined} checked=${!!e.on} disabled=${e.wait} onChange=${() => tick(e)}/><span><b>${e.name}</b><small>${e.wait ? 'Lecture…' : e.info}</small>${!e.msg && !e.wait && e.on && info && info(e)}${e.msg && html`<small class="err">${e.msg}</small>`}</span></label></li>`)}</ul>`}<button type="button" class="btn small" onClick=${add}>${l.length ? 'Ajouter un dossier…' : 'Choisir un dossier…'}</button>${err && html`<p class="err">${err}</p>`}`;
+// Dialogue d'export de plusieurs plannings dans un même fichier.
 function MultiDialog({ close }) {
   const K0 = 'multi', { l, load, tick, add, err } = useFolders(), [o, setO] = useState(() => expStart(K0)), [mode, setMode] = useState(() => o.tpl ? 'ppt' : 'doc'), prev = useRef();
   const set = (k, v, more) => { if (k === 'tpl' && v) setMode('ppt'); setO(x => ({ ...x, [k]: v, ...more })); }, T = useTpl(o, set, l.filter(e => e.on && e.r).map(e => ({ id: e.id, h: e.handle }))), moy = o.view !== 'all', dets = DETAILS.filter(([k]) => k !== 'ecran' && (k !== 'projets' || !moy) && detOk(k, l.filter(e => e.on && e.r).map(e => e.r.doc))), det = dets.some(x => x[0] === o.detail) ? o.detail : 'macros', O = { ...o, view: moy ? 'moyen' : 'all', detail: det, scale: o.scale === 'ecran' ? 'page' : o.scale, tpl: T.out };
@@ -1420,6 +1682,7 @@ async function applyTo(e, src, pick) {
     remember(sp, r); return what;
   } finally { await sh.close(); }
 }
+// Dialogue de partage du dossier de travail avec des collègues (lien ou chemin).
 function ShareDialog({ close }) {
   const { way } = ui.com, inn = way === 'in', last = (!inn && ui.space && ui.space.com) || {}, F = useFolders({ mode: inn ? 'read' : 'readwrite', one: inn, not: ui.space }), [o, setO] = useState({ logo: false, week: false, templates: false, library: false, gone: true, ...last.o }), [per, setPer] = useState(last.per || []), [busy, setBusy] = useState(false);
   const sel = F.l.filter(e => e.on && e.r), src = inn ? (sel[0] ? sel[0].r : null) : rep, s = src && src.doc, T = E.today(), cl = s ? s.resource.closures.filter(c => E.fromISO(c.end) >= T) : [], ids = cl.map(c => c.id).filter(id => per.includes(id)), set = (k, v) => setO(x => ({ ...x, [k]: v }));
@@ -1441,6 +1704,7 @@ function ShareDialog({ close }) {
     <div class="comg"><div>${inn ? Where : What}</div><div>${inn ? What : Where}</div></div>
     <div class="end"><button type="button" class="btn" disabled=${busy} onClick=${close}>Annuler</button><button type="button" class="btn pri" disabled=${busy || !works || F.l.some(e => e.wait)} onClick=${go}>${busy ? 'Application…' : inn ? 'Reprendre' : sel.length > 1 ? `Appliquer aux ${sel.length} plannings` : 'Appliquer'}</button></div><//>`;
 }
+// Dialogue des réglages : affichage, semaine de travail, planning, autres moyens, sauvegardes, exports, aide, à propos.
 function Settings({ close }) {
   const ref = useRef(), [tab, setTab] = useState(ui.setTab || 'aff'), d = rep.doc, s = d.settings, P = ui.prefs; useEffect(() => { ref.current.showModal(); }, []);
   const go = t => { ui.setTab = t; setTab(t); }, days = w => act(x => { if (!w.length) return false; x.settings.workdays = w; }), same = w => w.join() === [...s.workdays].sort().join();
@@ -1473,7 +1737,9 @@ function Settings({ close }) {
     <div class="pfoot"><div class="end"><button class="btn pri" onClick=${close}>Fermer</button></div></div></dialog>`;
 }
 
+// Cadre commun des dialogues (fenêtre modale fermée par Échap).
 const Dlg = ({ close, cls, title, children }) => { const ref = useRef(); useLayoutEffect(() => { ref.current.showModal(); }, []); return html`<dialog ref=${ref} class=${'dlg ' + (cls || '')} onCancel=${close}><h2>${title}</h2>${children}</dialog>`; };
+// Dialogue « Nouveau projet » : vide ou d'après un modèle.
 function NewProject({ close }) {
   const tops = rep.doc.projects.filter(p => !p.parent), [par, setPar] = useState(ui.newIn || ''), [n, setN] = useState(''), [m, setM] = useState(''), [s, setS] = useState(E.toISO(E.calendar(rep.doc.settings).next(E.today()))), inp = useRef(); useLayoutEffect(() => { inp.current.focus(); }, []);
   const mine = rep.doc.templates.filter(x => !x.kind), std = E.builtin(), all = [...mine, ...std], cur = all.find(x => x.id === m), st = E.fromISO(s), ok = !m || st != null, go = () => { if (ok) createProject(n.trim() || (cur ? cur.name : par ? 'Nouveau sous-projet' : 'Nouveau projet'), cur, st, par); };
@@ -1483,6 +1749,7 @@ function NewProject({ close }) {
     ${m && html`<label class="line"><span>Début du projet</span><input type="date" style="width:180px" value=${s} onInput=${e => setS(e.target.value)}/></label>`}${!mine.length && html`<p class="who" style="margin-top:12px">Pour créer vos propres modèles : ouvrez un projet, cliquez sur « Options », puis « Enregistrer comme modèle ».</p>`}
     <div class="end"><button type="button" class="btn" onClick=${close}>Annuler</button><button class="btn pri" disabled=${!ok}>Créer le projet</button></div></form><//>`;
 }
+// Dialogue des modèles : projets, activités, changements de configuration.
 function TplDialog({ close }) {
   const { pid, parent } = ui.tplFor, p = getP(rep.doc, pid), q = parent && p && p.tasks.find(t => t.id === parent), chs = chgTpls(), all = [...actTpls(), ...chs], l = all.filter(m => tplFits(pid, m, parent)), [c, setC] = useState(l[0] ? l[0].id : ''), cur = l.find(m => m.id === c), go = m => { close(); addFromTpl(pid, m, parent); }; if (!p) return null;
   const Row = ({ m }) => { const x = tplMeta(m); return html`<div class="cardx"><button type="button" role="radio" aria-checked=${c === m.id} class=${c === m.id ? 'on' : ''} onClick=${() => setC(m.id)} onDblClick=${() => go(m)}><b>${m.name}</b><small>${m.chg ? 'D’après le tableau des temps de changement' : x.text}</small><small>${x.days ? wd(x.days) : 'Jalon'}${x.moyen ? ', occupe ' + rep.doc.resource.name : ''}</small></button>${!m.chg && html`<button type="button" class="ico" title="Supprimer ce modèle" aria-label=${'Supprimer le modèle ' + m.name} onClick=${() => act(d => { d.templates = d.templates.filter(y => y.id !== m.id); })}>✕</button>`}</div>`; }, mac = l.filter(m => m.tasks.length > 1), one = l.filter(m => m.tasks.length === 1 && !m.chg), cl = l.filter(m => m.chg);
@@ -1501,7 +1768,9 @@ function ImpactDialog({ close }) {
 }
 /* Liens en attente : [activité, lien] */
 const pending = d => d.projects.flatMap(p => p.tasks.flatMap(t => t.preds.filter(l => l.off).map(l => [t, l])));
+// Sélectionne le lien suivant à confirmer.
 const nextPending = () => { const l = pending(rep.doc); if (!l.length) return; const i = ui.sel && ui.sel.link ? l.findIndex(([t, k]) => t.id === ui.sel.id && k.id === ui.sel.link) : -1, [t, k] = l[(i + 1) % l.length]; goSel(t.id); select(t.id, k.id); };
+// Dialogue de l'aide à la planification : ordre de passage, regroupement des configurations, simulation du résultat.
 function ResolveDialog({ close }) {
   const d = rep.doc, cal = E.calendar(d.settings), ps = d.projects.filter(p => p.tasks.some(t => t.moyen && t.dur)), [mode, setMode] = useState('date'), [o, setO] = useState(ps.map(p => p.id)), mv = (i, k) => { const l = [...o], [x] = l.splice(i, 1); l.splice(i + k, 0, x); setO(l); };
   const cf = hasConfs() && d.projects.some(p => p.tasks.some(t => t.moyen && t.dur && t.conf)), [grp, setGrp] = useState(!!ui.resGroup && cf), [w, setW] = useState(ui.prefs.grpDays ?? 10), n0 = cf ? E.confChanges(cal, d).filter(c => c.b.start >= E.today()).length : 0;
@@ -1515,6 +1784,7 @@ function ResolveDialog({ close }) {
     <p class="who" style="margin-top:14px">Le résultat s’ouvre dans une simulation : vous comparez, puis vous appliquez ou vous abandonnez. Rien ne change pour vos collègues d’ici là.</p>
     <div class="end"><button class="btn" onClick=${close}>Annuler</button><button class="btn pri" onClick=${() => { if (grp) setPref('grpDays', w); runResolve(mode === 'prio' ? o : null, grp ? w : undefined); }}>Calculer une solution</button></div><//>`;
 }
+// Dialogue de comparaison entre la simulation et le planning réel.
 function CompareDialog({ close }) {
   if (!ui.sim) return null; const A = ui.sim.base, B = rep.doc, ca = E.calendar(A.settings), cb = E.calendar(B.settings), na = E.conflicts(ca, A).length, nb = E.conflicts(cb, B).length, ch = simChanges(), was = new Map(A.projects.flatMap(p => p.tasks.map(t => [t.id, t])));
   const real = ui.sim.real, clash = ch.filter(c => { const e = real.map.get(c[0]), v = JSON.stringify(e ? e[1] : null); return v !== JSON.stringify(c[1]) && v !== JSON.stringify(c[2]); }).length;
@@ -1525,18 +1795,21 @@ function CompareDialog({ close }) {
     ${clash > 0 && html`<div class="note" style="margin-top:12px">Des collègues ont modifié entre-temps ${pl(clash, 'valeur')} que votre simulation change aussi. En appliquant, votre version les remplace.</div>`}
     <div class="end"><button class="btn danger" style="margin-right:auto" onClick=${() => askEndSim(false)}>Abandonner</button><button class="btn" onClick=${close}>Continuer la simulation</button><button class="btn pri" disabled=${!ch.length} onClick=${() => endSim(true)}>Appliquer au planning</button></div><//>`;
 }
+// Dialogue de l'occupation du moyen, mois par mois.
 function UsageDialog({ close }) {
   const d = rep.doc, cal = E.calendar(d.settings), bk = E.bookings(cal, d), m0 = x => x - E.parts(x).d + 1, P = []; let m = m0(Math.min(E.today(), bk.length ? bk[0].start : E.today())); const last = Math.max(E.today(), ...bk.map(b => b.end)); while (m <= last && P.length < 36) { const n = m0(m + 32); P.push([m, n - 1]); m = n; }
   const U = E.usage(cal, d, P), tot = U.reduce((s, u) => [s[0] + u.free, s[1] + u.used], [0, 0]), pc = r => r == null ? '–' : Math.round(r * 100) + ' %', ps = d.projects.filter(p => U.some(u => u.by.get(p.id)));
   const csv = () => { const q = s => '"' + String(s).replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"', L = [['Mois', 'Jours disponibles', 'Jours occupés', 'Taux (%)', ...ps.map(p => p.name)], ...U.map(u => [ML[E.parts(u.a).m] + ' ' + E.parts(u.a).y, u.free, u.used, u.rate == null ? '' : Math.round(u.rate * 100), ...ps.map(p => u.by.get(p.id) || 0)])]; download('PlanWil occupation ' + d.resource.name + '.csv', new Blob(['\ufeff' + L.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv' })); };
   return html`<${Dlg} close=${close} cls="wide" title=${'Taux d’occupation : ' + d.resource.name}><p class="who">Part des jours ouvrés où ${d.resource.name} est occupé, hors indisponibilités. Un jour demandé par deux projets compte une fois.</p><div class="libl"><table class="order"><thead><tr><th>Mois</th><th colspan="2">Taux</th><th>Jours occupés</th><th>Par projet</th></tr></thead><tbody>${U.map(u => html`<tr key=${u.a}><td>${ML[E.parts(u.a).m]} ${E.parts(u.a).y}</td><td class="d" style="width:44px">${pc(u.rate)}</td><td style="width:130px"><span class="gauge"><i style=${{ width: (u.rate || 0) * 100 + '%' }}/></span></td><td class="d">${u.used} sur ${u.free}</td><td>${ps.filter(p => u.by.get(p.id)).map(p => html`<span class="byp"><span class="chip" style=${{ background: col(p) }}/>${p.name} ${u.by.get(p.id)}</span>`)}</td></tr>`)}<tr><td><b>Total</b></td><td class="d"><b>${pc(tot[0] ? tot[1] / tot[0] : null)}</b></td><td/><td class="d">${tot[1]} sur ${tot[0]}</td><td/></tr></tbody></table></div><div class="end"><button class="btn" onClick=${csv}>Exporter (CSV)</button><button class="btn pri" onClick=${close}>Fermer</button></div><//>`;
 }
+// Noms des champs, pour les phrases du journal.
 const FIELDS = { name: 'nom', start: 'dates', dur: 'durée', moyen: 'occupation du moyen', done: 'avancement', notes: 'notes', parent: 'place dans la liste', p: 'projet', mil: 'type', sym: 'symbole', prov: 'réservation à confirmer', prob: 'probabilité', pt: 'commentaire d’avancement', ign: 'conflit ignoré', photo: 'photo', color: 'couleur' };
 /* Valeurs gardées lors du suppression d'une action, en clair : « Conception » (dates, durée) */
 function keptText(d, keys) {
   const m = new Map(); for (const k of keys) { const i = k.lastIndexOf('.'), id = k[0] === 'l' ? k.split(':')[1] : k.slice(2, i), o = k[0] === 't' || k[0] === 'l' ? (find(d, id) || {}).t : k[0] === 'p' ? getP(d, id) : null; if ((k[0] === 't' || k[0] === 'l' || k[0] === 'p') && !o) continue; const n = o ? `« ${o.name || 'Sans nom'} »` : 'réglages communs'; if (!m.has(n)) m.set(n, new Set()); if (o) m.get(n).add(k[0] === 'l' ? 'liens' : FIELDS[k.slice(i + 1)] || 'autre'); }
   const l = [...m].map(([n, f]) => n + (f.size ? ` (${[...f].join(', ')})` : '')); return l.slice(0, 6).join(' ; ') + (l.length > 6 ? ` ; et ${pl(l.length - 6, 'autre')}` : '');
 }
+// Confirmation du retrait (ou de la remise) d'une action du journal, avec ce qu'elle change.
 function RemoveAction({ e, all, done, cancel }) {
   const x = rep.removal(e, all), back = !!e.rm, lines = x ? x.list : [], keep = x ? keptText(rep.doc, x.kept) : '', when = new Date(e.at), dt = `${when.getDate()}/${String(when.getMonth() + 1).padStart(2, '0')} à ${hm(when)}`;
   const go = () => { const ok = rep.remove(e, all, (back ? 'Suppression annulée : ' : `Action supprimée (${e.user || 'Anonyme'}, ${dt}) : `) + e.text.replace(/^Action supprimée \([^)]*\) : /, '')); if (ok && live()) share.touched(); cleanSel(); done(); paint(); toast(ok === 'line' ? 'Ligne supprimée du journal.' : back ? 'L’action est rétablie. Ctrl+Z pour annuler.' : 'Action supprimée. Ctrl+Z pour annuler.'); };
@@ -1544,7 +1817,9 @@ function RemoveAction({ e, all, done, cancel }) {
     ${x && x.lost > 0 && html`<p class="err">${x.lost > 1 ? `${x.lost} activités ajoutées depuis seront supprimées avec` : '1 activité ajoutée depuis sera supprimée avec'}.</p>`}${keep && html`<p class="who">Gardé, car modifié depuis : ${keep}.</p>`}
     <button type="button" class=${'btn small ' + (back ? 'pri' : 'danger')} onClick=${go}>${back ? 'Rétablir l’action' : 'Supprimer cette action'}</button> <button type="button" class="btn small" onClick=${cancel}>Annuler</button></div>`;
 }
+// Heure au format HH:MM.
 const hm = x => `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`;
+// Dialogue du journal : qui a fait quoi, filtres, retrait d'une action.
 function JournalDialog({ close }) {
   const [q, setQ] = useState(''), [ask, setAsk] = useState(null), r = ui.sim ? ui.sim.real : rep, raw = share ? share.journal() : [...r.log].reverse(), all = S.activeLog(raw), w = E.plain(q).split(' ').filter(Boolean), list = all.filter(e => { const s = E.plain(e.user + ' ' + e.text); return w.every(x => s.includes(x)); }).slice(0, 400), old = list.some(e => !e.ch && !e.rm); let day = '';
   const go = e => { const f = e.t && find(rep.doc, e.t), p = f ? f.p : getP(rep.doc, e.p); if (!p) return; close(); ui.view = p.id; if (f) goSel(e.t); else paint(); }, D0 = at => { const x = new Date(at); return Math.round(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86400000); };
@@ -1564,7 +1839,9 @@ function LibDialog({ close }) {
 /* ---------- à faire ----------
    Ce qui est en retard, puis ce qui commence, se termine ou se poursuit, semaine par semaine. */
 const openPage = k => { ui.sel = null; ui.multi.clear(); ui.page = k; paint(); };
+// Filtres par défaut de la page À faire (projet, semaines, moyen seulement, responsable).
 const TF0 = { p: '', n: 2, m: false, w: '' };
+// Activités à faire sur la période choisie, filtrées.
 function todoList(d, cal, f) {
   const T = E.today(), W = T - E.dow(T), pr = getP(d, f.p), fam = pr && new Set(E.fam(d, pr).map(p => p.id)), all = [];
   for (const p of d.projects) { if (fam && !fam.has(p.id)) continue; const ix = ixOf(p); for (const t of p.tasks) if (!ix.ch.has(t.id) && (!f.m || (t.moyen && t.dur)) && (!f.w || (f.w === '-' ? !t.who : t.who === f.w))) all.push({ p, t, s: E.S(t), e: E.E(cal, t), path: ix.ups(t).map(u => u.name).reverse().join(' › ') }); }
@@ -1575,17 +1852,21 @@ function todoList(d, cal, f) {
     const m = l.filter(x => x.k !== 'on' || !seen.has(x.t.id)); l.forEach(x => seen.add(x.t.id)); m.sort((x, y) => (x.k === 'on') - (y.k === 'on') || by(x, y)); out.push({ id: 'w' + i, t: i === 0 ? 'Cette semaine' : i === 1 ? 'Semaine prochaine' : 'Dans ' + i + ' semaines', d: `du ${fmt(a, 's')} au ${fmt(b)}`, l: m });
   } return out;
 }
+// Titre de la page À faire selon les filtres ; occTxt : occupation du moyen d'une activité.
 const todoTitle = f => 'À faire' + (getP(rep.doc, f.p) ? ' : ' + getP(rep.doc, f.p).name : '') + (f.w === '-' ? ', sans responsable' : f.w ? ', ' + f.w : ''), occTxt = t => t.moyen && t.dur ? (t.prov ? 'à confirmer' : 'oui') : '';
+// Export Excel de la page À faire.
 function exportTodo(S2, f) {
   const H = { fill: '#15181b', color: '#ffffff', bold: true, mid: 1 }, G = { bottom: '#e9ecef', mid: 1, wrap: 1 }, rows = [{ h: 25, cells: [{ v: todoTitle(f), s: { bold: true, sz: 16, mid: 1 } }] }, { h: 18, cells: [{ v: `${rep.doc.resource.name}. Exporté le ${fmt(E.today())}${sign() ? ' par ' + sign() : ''}${ui.sim ? ' (simulation)' : ''}`, s: { color: '#555d66', mid: 1 } }] }, { h: 24, cells: ['Quand', 'Activité', 'Projet', 'Macro-activité', 'Début', 'Fin', 'Occupe ' + rep.doc.resource.name, 'Fait', 'Remarque', 'Responsable'].map(v => ({ v, s: H })) }];
   for (const g of S2) { rows.push({ h: 20, cells: [{ v: g.t + (g.d ? ', ' + g.d : ''), s: { bold: true, fill: '#f1f3f5', mid: 1, color: g.id === 'late' ? '#d3202e' : '#15181b' } }, ...Array(9).fill({ s: { fill: '#f1f3f5' } })] }); for (const x of g.l) rows.push({ cells: [{ v: x.what, s: G }, { v: x.t.name || 'Sans nom', s: { ...G, bold: true } }, { v: projPath(x.p), s: G }, { v: x.path, s: G }, { v: x.s, s: { ...G, fmt: 'date', align: 'center' } }, { v: x.e, s: { ...G, fmt: 'date', align: 'center' } }, { v: occTxt(x.t), s: { ...G, align: 'center' } }, { v: x.t.done / 100, s: { ...G, fmt: 'pct', align: 'center' } }, { v: x.sub, s: G }, { v: x.t.who || '', s: G }] }); }
   try { download(`PlanWil ${todoTitle(f)}.xlsx`, Xlsx.build([{ name: 'À faire', cols: [30, 36, 28, 30, 12, 12, 16, 8, 24, 20], rows, freeze: [0, 3], paper: 'A4 landscape', titles: [3, 3] }], { title: todoTitle(f), author: sign() })); } catch (e) { console.error(e); toast('Le classeur Excel n’a pas pu être créé.'); }
 }
+// Impression de la page À faire.
 function printTodo(S2, f) {
   const el = document.createElement('div'); el.className = 'ptodo';
   render(html`<h1>${todoTitle(f)}</h1><p>${rep.doc.resource.name}. Imprimé le ${fmt(E.today())}${sign() ? ' par ' + sign() : ''}${ui.sim ? ' (simulation)' : ''}</p><table><thead><tr>${['', 'Activité', 'Projet', 'Quand', 'Occupe ' + rep.doc.resource.name, 'Fait'].map(h => html`<th>${h}</th>`)}</tr></thead>${S2.map(g => html`<tbody><tr class="g"><td colspan="6">${g.t}${g.d ? ', ' + g.d : ''}</td></tr>${g.l.map(x => html`<tr><td><i/></td><td><b>${x.t.name || 'Sans nom'}</b>${(x.path || x.t.who) && html`<small>${[x.path, x.t.who && 'Responsable : ' + x.t.who].filter(Boolean).join('. ')}</small>`}</td><td>${projPath(x.p)}</td><td>${x.what}${x.sub && html`<small>${x.sub}</small>`}</td><td>${occTxt(x.t)}</td><td>${x.t.done} %</td></tr>`)}${!g.l.length && html`<tr><td/><td colspan="5">Rien de prévu.</td></tr>`}</tbody>`)}</table>`, el);
   printView({ paper: 'A4 landscape' }, [el], 'PlanWil ' + todoTitle(f));
 }
+// Page À faire : activités en cours et à venir, filtres, export, impression.
 function Todo({ cal }) {
   const d = rep.doc, f = ui.tf || (ui.tf = TF0), set = (k, v) => { ui.tf = { ...ui.tf, [k]: v }; paint(); }, G = todoList(d, cal, f), late = G[0] && G[0].id === 'late' ? G[0].l.length : 0, [fin, setFin] = useState(null);
   const done = (id, v) => { const x = find(rep.doc, id); setFin(v >= 100 ? { id, was: x.t.done, name: x.t.name } : null); onTask(id, t => { t.done = v; }); };
@@ -1608,10 +1889,13 @@ function richView(p, flat) {
   const runs = l => l.length ? l.map(r => runView(r, flat)) : html`<br/>`, li = i => html`<li style=${flat ? { margin: 0 } : {}}>${runs(i.runs)}${i.kids.map(list)}</li>`, st = flat ? { margin: 0, paddingLeft: '20px' } : {}, list = l => l.list === 'o' ? html`<ol style=${st}>${l.items.map(li)}</ol>` : html`<ul style=${st}>${l.items.map(li)}</ul>`;
   return html`<div class="richv">${Rich.tree(p).map(x => x.list ? list(x) : html`<div>${runs(x.runs)}</div>`)}</div>`;
 }
+// Texte mis en forme → morceaux de texte enrichi pour une cellule Excel.
 const richCell = p => p && p.f ? Rich.blocks(p).flatMap((b, i) => [{ t: (i ? '\n' : '') + '   '.repeat(b.lv) + Rich.mark(b) }, ...b.runs]).filter(r => r.t) : null;
+// Surlignage des fautes dans l'éditeur (API CSS Highlights, sans toucher au texte).
 const faultHL = () => { try { if (!CSS.highlights) return null; let h = CSS.highlights.get('faute'); if (!h) CSS.highlights.set('faute', h = new Highlight()); return h; } catch (e) { return null; } };
 /* Les noms du planning et les mots ajoutés ne sont pas signalés */
 const knownWords = () => { const d = rep.doc; Ortho.learn([d.resource.name, me, 'PlanWil Gantt reporting weekend', ...(ui.prefs.mots || []), ...d.projects.flatMap(p => [p.name, ...p.tasks.map(t => t.name)]), ...d.resource.closures.map(c => c.label)].join(' ; ')); };
+// Éditeur de commentaire : gras, italique, souligné, rouge, listes, correcteur local, collage nettoyé.
 class RichField extends Component {
   constructor(p) { super(p); this.state = { on: '', bad: [], pop: null, left: Rich.MAX }; this.el = { current: null }; this.sel = () => this.look(); }
   componentDidMount() { this.put(); document.addEventListener('selectionchange', this.sel); if (this.spell()) Ortho.load().then(() => { if (this.el.current) this.check(); }); }
@@ -1662,9 +1946,13 @@ class RichField extends Component {
 /* ---------- revue et reporting ----------
    On passe en revue, projet par projet, les jalons puis les activités de premier niveau : dates, avancement, commentaire. Le reporting reprend le tout. */
 const canPoint = t => !t.parent || !t.dur || !!t.pt, isoNow = () => E.toISO(E.today());
+// Enregistre le point d'avancement d'une activité.
 const putPoint = (id, v) => onTask(id, t => { if (Rich.same(t.pt, v)) return false; E.setPoint(t, v, isoNow()); }, 'r' + id);
+// Marque l'activité comme vue aujourd'hui, sans changer son commentaire.
 const seeNow = id => { const x = find(rep.doc, id); if (x && !(x.t.pt && x.t.pt.d === isoNow())) onTask(id, t => { E.setPoint(t, t.pt || '', isoNow()); }, 'r' + id); };
+// État d'une activité : terminée, en retard, en cours, à venir.
 const actState = (cal, t, s, e) => { const T = E.today(); return t.done >= 100 ? ['ok', 'Terminée'] : e < T ? ['late', `En retard de ${wd(Math.max(1, cal.count(e + 1, T) - (cal.isWork(T) ? 1 : 0)))}`] : t.done > 0 ? ['now', 'En cours'] : s > T ? ['next', 'À venir'] : s < T ? ['late', 'Pas commencée'] : ['now', 'Commence aujourd’hui']; };
+// Revue : activités et jalons par projet, ceux déjà vus à part.
 function revGroups(d, cal, open) {
   const fam = revPick(), T = isoNow(), mils = milList(d, cal), keep = x => !open || x.t.done < 100 || x.seen;
   return d.projects.filter(p => !fam || fam.has(p.id)).map(p => { const ix = ixOf(p), row = (t, mil, st, s, e, path) => ({ p, t, mil, st, s, e, path, mac: ix.ch.has(t.id), seen: !!(t.pt && t.pt.d === T) });
@@ -1672,25 +1960,33 @@ function revGroups(d, cal, open) {
 }
 /* Projets choisis pour la revue et le reporting (ui.rv.ps) : null pour tous, sinon une liste d'identifiants */
 const revPick = () => { const l = ui.rv && ui.rv.ps; return l ? new Set(l.filter(id => getP(rep.doc, id))) : null; };
+// Choisit les projets de la revue (null : tous).
 const setRev = ps => { const d = rep.doc; ui.fixS = null; ui.rv = { ...ui.rv, ps: ps && d.projects.every(p => ps.includes(p.id)) ? null : ps, id: null }; paint(); };
+// Coche ou décoche un projet de la revue.
 function toggleRev(p) { const d = rep.doc, s = revPick() || new Set(d.projects.map(q => q.id)), on = s.has(p.id); E.fam(d, p).forEach(q => on ? s.delete(q.id) : s.add(q.id)); setRev([...s]); }
 /* Un bloc par projet, avec ceux de ses sous-projets qui sont choisis : son planning, puis sa synthèse */
 function revBlocks(G) {
   const d = rep.doc, pk = revPick(), out = []; for (const g of G) { const up = g.p.parent && (!pk || pk.has(g.p.parent)) && getP(d, g.p.parent), p = up || g.p, z = out.find(b => b.p === p); if (z) z.G.push(g); else out.push({ p, G: [g] }); }
   for (const b of out) { const fam = E.fam(d, b.p), l = fam.filter(q => !pk || pk.has(q.id)).map(q => q.id); b.view = l.length === fam.length ? { view: b.p.id } : { view: 'some', pick: l }; } return out;
 }
+// Titre de la revue selon les projets choisis.
 const revTitle = () => { const d = rep.doc, pk = revPick(); if (!pk) return 'Tous les projets'; const t = d.projects.filter(p => pk.has(p.id) && !(p.parent && pk.has(p.parent))); return !t.length ? 'Aucun projet' : t.length > 3 ? pl(pk.size, 'projet') : listFr(t.map(p => p.name), 3); }, revName = () => `PlanWil Reporting ${revTitle()} ${isoNow()}`;
+// Textes du reporting : avancement, dates.
 const doneTxt = x => x.mil ? (x.t.done >= 100 ? 'Atteint' : x.t.prob != null ? `Probabilité ${x.t.prob} %` : '') : x.t.done + ' %', dateTxt = x => x.mil || x.s === x.e ? fmt(x.e) : `${fmt(x.s, E.parts(x.s).y === E.parts(x.e).y ? 's' : '')} au ${fmt(x.e)}`;
 /* Réglages du reporting, propres à chaque utilisateur (ui.prefs.rep) */
 const repO = () => ({ pfrom: '', pto: '', ptoday: false, plegend: true, plinks: expPrefs().links, pmil: true, pcrit: expPrefs().crit, pband: false, logo: true, mil: true, act: true, rows: '', due: '', order: '', dates: true, done: true, who: false, etat: true, com: true, cdate: true, prev: false, size: 'n', paper: 'A4 landscape', date: true, user: expPrefs().user, title: '', ...(ui.prefs.rep || {}) }), setRep = (k, v) => setPref('rep', { ...(ui.prefs.rep || {}), [k]: v });
+// Tailles de police du reporting (petit, normal, grand) ; papier ; l'activité a-t-elle un commentaire ?
 const REPPX = { p: 11, n: 13, g: 15 }, REPPT = { p: 9, n: 11, g: 13 }, repPaper = () => PAPERS[repO().paper] || PAPERS['A4 landscape'], hasCom = x => !!(x.t.pt && x.t.pt.t);
+// Filtre les lignes du reporting selon ses réglages (échéance, commentées, en retard, vues).
 function repFilter(G) {
   const o = repO(), lim = +o.due ? E.today() + +o.due : Infinity, ok = x => x.e <= lim && (o.rows === 'com' ? hasCom(x) : o.rows === 'late' ? x.st[0] === 'late' : o.rows === 'vu' ? x.seen : true), f = (on, l) => { const r = on ? l.filter(ok) : []; return o.order ? r.sort((a, b) => a.e - b.e) : r; };
   return G.map(g => ({ p: g.p, m: f(o.mil, g.m), a: f(o.act, g.a) })).filter(g => g.m.length || g.a.length);
 }
 /* Les parties d'un projet : jalons puis activités, ou tout mêlé par date */
 const repParts = g => (repO().order === 'mix' ? [['', [...g.m, ...g.a].sort((a, b) => a.e - b.e)]] : [['Jalons', g.m], ['Activités', g.a]]).filter(x => x[1].length);
+// Nom d'une ligne du reporting, avec le symbole du jalon.
 const repName = x => (x.mil ? milChar(x.t) + ' ' : '') + (x.t.name || 'Sans nom');
+// Titre et sous-titre du reporting.
 const repHead = title => { const o = repO(), t = o.title.trim(); return t ? t + (title ? ' : ' + title : '') : 'Reporting : ' + (title || revTitle()); }, repSub = () => { const o = repO(), by = o.user ? me : ''; return `${rep.doc.resource.name}.${o.date ? ` Situation au ${fmt(E.today())}${by ? ', par ' + by : ''}` : by ? ' Par ' + by : ''}${ui.sim ? ' (simulation)' : ''}`; };
 /* Coupe un texte dans une largeur : [début, fin] de chaque ligne */
 const foldTxt = (s, w, b) => { const out = [], m = t => meas(t) * (b ? 1.1 : 1); let a = 0, z = 0; const re = /\S+/g; for (let x; (x = re.exec(s));) { const e = x.index + x[0].length; if (z > a && m(s.slice(a, e)) > w) { out.push([a, z]); a = x.index; } while (m(s.slice(a, e)) > w && e - a > 1) { let n = e - 1; while (n > a + 1 && m(s.slice(a, n)) > w) n--; out.push([a, n]); a = n; } z = e; } out.push([a, s.length]); return out; };
@@ -1717,13 +2013,17 @@ function RepDoc({ G, title, cs }) {
     <table cellspacing="0" style=${{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}><colgroup>${cs.map(c => html`<col width=${wOf(c)} style=${c.w == null ? {} : { width: wOf(c) + 'px' }}/>`)}</colgroup><thead><tr>${cs.map(c => html`<th width=${wOf(c)} style=${{ ...td, ...soft, fontWeight: 400, borderBottom: '2px solid #15181b' }}>${c.h}</th>`)}</tr></thead>
     ${G.map(g => html`<tbody key=${g.p.id}><tr style=${{ breakAfter: 'avoid' }}><td colspan=${n} style=${{ ...td, background: '#e9ecef', fontWeight: 600, fontSize: px + 1 + 'px', borderLeft: `5px solid ${col(g.p)}`, printColorAdjust: 'exact' }}>${projPath(g.p)} <span style=${{ ...soft, fontWeight: 400 }}>fait à ${famDone(d, g.p)} %</span></td></tr>${repParts(g).map(([k, l]) => html`${k && html`<tr style=${{ breakAfter: 'avoid' }}><td colspan=${n} style=${{ ...td, ...soft, paddingTop: '8px' }}>${k}</td></tr>`}${l.map(x => html`<tr key=${x.t.id} style=${{ breakInside: 'avoid' }}>${cs.map(c => cell[c.k](x))}</tr>`)}`)}</tbody>`)}</table></div>`;
 }
+// Reporting → élément HTML pour l'impression, le PDF ou la copie.
 const repEl = (G, title, cs = repCols(revRows(G))) => { const el = document.createElement('div'); el.className = 'prep'; render(html`<${RepDoc} G=${G} title=${title} cs=${cs}/>`, el); return el; };
+// Toutes les lignes d'une revue, ou du reporting.
 const revRows = G => G.flatMap(g => [...g.m, ...g.a]), repRows = G => G.flatMap(g => repParts(g).flatMap(x => x[1]));
+// Copie le reporting dans le presse-papiers (tableau collable dans Word ou Outlook).
 function copyRep(G, title, cs) {
   const el = repEl(G, title, cs), o = repO(), txt = repRows(G).map(x => [projPath(x.p), x.t.name || 'Sans nom', ...(o.dates ? [dateTxt(x)] : []), ...(o.done ? [doneTxt(x)] : []), ...(o.who ? [x.t.who || ''] : []), ...(o.etat ? [x.st[1]] : []), ...(o.com ? [x.t.pt ? Rich.plain(x.t.pt).replace(/\s+/g, ' ') : ''] : [])].join('\t')).join('\r\n'); let ok = false;
   const f = e => { e.preventDefault(); e.clipboardData.setData('text/html', el.firstChild.outerHTML); e.clipboardData.setData('text/plain', txt); ok = true; }; document.addEventListener('copy', f); try { document.execCommand('copy'); } finally { document.removeEventListener('copy', f); }
   toast(ok ? 'Reporting copié : collez-le dans un message ou un document.' : 'La copie a été refusée par le navigateur.');
 }
+// Export Excel du reporting.
 function repXLSX(G) {
   const H = { fill: '#15181b', color: '#ffffff', bold: true, mid: 1 }, S0 = { bottom: '#e9ecef', wrap: 1 }, C = { ...S0, align: 'center' }, D1 = { ...C, fmt: 'date' }, o = repO(), R = repRows(G), q = x => x.t.pt || {}, wide = (l, a, b) => Math.min(b, Math.max(a, ...l.map(s => Math.ceil(meas(s) / 6) + 2)));
   // [colonne, largeur, cellule] : largeurs calées sur le contenu, la plus grande pour le commentaire
@@ -1735,10 +2035,15 @@ function repXLSX(G) {
 }
 /* Le planning joint au reporting : mêmes projets, au niveau de détail choisi (ui.prefs.revPlan ; vide : sans planning) */
 const PLANS = () => [['', 'Sans planning'], ...DETAILS.filter(([k]) => k !== 'ecran' && k !== 'projets' && detOk(k, [rep.doc])).map(([k, l]) => [k, k === 'macros' ? 'Activités de niveau 1' : l])], revPlan = () => { const v = ui.prefs.revPlan ?? 'macros'; return PLANS().some(x => x[0] === v) ? v : 'macros'; };
+// Réglages du planning joint au reporting.
 const planOpts = v => { const R = repO(); return { ...EXP0, name: '', ...v, detail: revPlan(), scale: 'page', title: '', from: R.ptoday ? '' : R.pfrom, to: R.pto, today: R.ptoday, legend: R.plegend, links: R.plinks, mil: R.pmil, crit: R.pcrit, band: R.pband, split: false, date: false, user: false, logo: false, foot: '' }; }, revView = () => { const pk = revPick(); return pk ? { view: 'some', pick: [...pk] } : { view: 'all' }; };
+// Pages du planning joint, au format du papier.
 const planEls = b => slidesOf(planOpts(b.view), { area: { w: repPaper()[1], h: repPaper()[2] - 20 }, foot: true }).map((q, i, l) => { const d = document.createElement('div'), h = document.createElement('p'); d.className = 'prep pplan'; q.el.style.maxHeight = repPaper()[2] - 16 + 'mm'; h.textContent = `${projPath(b.p)} : planning${l.length > 1 ? ` (${i + 1}/${l.length})` : ''}`; d.append(h, q.el); return d; });
+// Largeur du reporting à l'écran, d'après le papier.
 const repW = () => ({ maxWidth: Math.round(Math.min(1120, repPaper()[1] * 3.78 + 54)) + 'px' });
+// Planning joint au reporting, dessiné après l'affichage.
 function PlanArt({ b }) { const ref = useRef(); useEffect(() => { const t = setTimeout(() => { if (ref.current) ref.current.replaceChildren(...planEls(b)); }, 30); return () => clearTimeout(t); }, [JSON.stringify(b.view), revPlan(), JSON.stringify(repO()), rep.doc]); return html`<div class="sheet plans" style=${repW()} ref=${ref} role="img" aria-label=${'Planning de ' + b.p.name}/>`; }
+// Copie le planning dans le presse-papiers, en image.
 async function copyPlan(v) {
   try { const { el, W, H } = exportSVG(planOpts(v)), k = Math.min(2, 16000 / W, 16000 / H), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(el)); const png = im.decode().then(() => { const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/png')); }); await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); toast('Planning copié : collez-le dans votre message ou votre document.'); } catch (e) { console.warn(e); toast('L’image n’a pas pu être copiée. Utilisez « Imprimer ou PDF », ou PowerPoint.'); }
 }
@@ -1763,6 +2068,7 @@ function repSlides(G, g) {
     pages.forEach((r, i) => out.push({ el: el(), W: 100, H: 100, title: `${projPath(q.p)} : situation${o.date ? ' au ' + fmt(E.today()) : ''}${ui.sim ? ' (simulation)' : ''}${pages.length > 1 ? ` (${i + 1}/${pages.length})` : ''}`, table: { cols, rows: [head, ...r] } }));
   } return out;
 }
+// Réglages du reporting (« Personnaliser »).
 function RepSet() {
   const o = repO(), ck = (k, l, help) => html`<${Check} on=${o[k]} help=${help} set=${v => setRep(k, v)}>${l}<//>`, pk = (k, label, list) => html`<${Pick} label=${label} v=${o[k]} set=${v => setRep(k, v)} list=${list}/>`;
   return html`<div class="repset" role="group" aria-label="Réglages du reporting"><section><h3>Lignes</h3>${ck('mil', 'Jalons')}${ck('act', 'Activités')}${pk('rows', 'Garder', [['', 'Toutes les lignes'], ['com', 'Avec un commentaire'], ['late', 'En retard'], ['vu', 'Vues aujourd’hui']])}${pk('due', 'Échéance', [['', 'Toutes'], ['14', 'D’ici 2 semaines'], ['31', 'D’ici 1 mois'], ['92', 'D’ici 3 mois']])}${pk('order', 'Ordre', [['', 'Celui du planning'], ['date', 'Par date de fin'], ['mix', 'Par date, jalons mêlés']])}</section>
@@ -1773,11 +2079,14 @@ function RepSet() {
 }
 /* Favoris du reporting (prefs.repFav) : réglages, planning joint, projets choisis, modèle PowerPoint */
 const repFavs = () => (Array.isArray(ui.prefs.repFav) ? ui.prefs.repFav : []).filter(f => f && f.o && f.name);
+// Réglages actuels du reporting, pour un favori.
 const repFavNow = () => ({ rep: ui.prefs.rep ? { ...ui.prefs.rep } : null, plan: revPlan(), open: !!ui.prefs.revOpen, ps: ui.rv && ui.rv.ps ? [...ui.rv.ps] : null });
+// Applique un favori du reporting.
 function useRepFav(f) {
   const o = f.o, ps = o.ps && o.ps.filter(id => getP(rep.doc, id)); ui.prefs = { ...ui.prefs, rep: o.rep || undefined, revPlan: o.plan, revOpen: !!o.open }; S.idb.set('prefs', ui.prefs); ui.fixS = null;
   ui.rv = { ...ui.rv, ps: ps && ps.length ? ps : null, id: null }; paint(); toast(o.ps && !(ps && ps.length) ? `Favori « ${f.name} » appliqué. Ses projets ne sont pas dans ce planning : tous les projets sont affichés.` : `Favori « ${f.name} » appliqué.`);
 }
+// Favoris du reporting : enregistrer, appliquer, supprimer.
 function RepFavs() {
   const [fv, setFv] = useState(null), l = repFavs(), save = e => { e.preventDefault(); const n = fv.trim(); if (!n) return; setPref('repFav', [...l.filter(x => x.name !== n), { id: E.uid(), name: n, o: repFavNow() }].slice(-30)); setFv(null); toast(`Favori « ${n} » enregistré.`); };
   return html`<div class="favl repfav"><span class="favs">${l.length > 0 && html`<b>Favoris</b>`}${l.map(f => html`<span key=${f.id} class="fav"><button type="button" title="Reprendre ces réglages : lignes, colonnes, présentation, planning, projets et modèle PowerPoint" onClick=${() => useRepFav(f)}>${f.name}</button><button type="button" class="ico" title="Retirer ce favori" aria-label=${'Retirer le favori ' + f.name} onClick=${() => setPref('repFav', l.filter(x => x.id !== f.id))}>✕</button></span>`)}</span>
@@ -1796,6 +2105,7 @@ function tblArt({ cols, rows }) {
     } y += r.h / z;
   } return { el, W, H };
 }
+// Aperçu du reporting avant export.
 function RepPrev({ close, mode: m0, T, slides, pages, run, logo }) {
   const [m, setM] = useState(m0), ref = useRef(), R = repO(), P = repPaper(), [list, setList] = useState(null); useEffect(() => { setList(m === "ppt" ? slides() : pages()); }, [m]);
   useLayoutEffect(() => { const b = ref.current; if (!b || !list) return; if (m === "ppt") showPrev(b, list.map(q => slideArt(q.table ? { ...q, ...tblArt(q.table) } : q, T.geo, logo && !T.tpl && logoDraw(rep.doc.resource.logo)))); else { const k = Math.min(1, (b.clientWidth - 40) / ((P[1] + 16) * 3.78 + 30)); b.replaceChildren(...list.map(el => { const pg = document.createElement('div'); pg.className = 'rpg'; pg.style.cssText = `width:${P[1] + 16}mm;min-height:${P[2] + 22}mm;zoom:${k}`; pg.append(el); return pg; })); } }, [list]);
@@ -1803,6 +2113,7 @@ function RepPrev({ close, mode: m0, T, slides, pages, run, logo }) {
     <div class="prev multi rprev" ref=${ref}/>
     <div class="end"><button type="button" class="btn" onClick=${close}>Fermer</button><span class="grow"/><button type="button" class="btn pri" disabled=${m === 'ppt' && !!T.why} title=${m === 'ppt' ? T.why || '' : ''} onClick=${() => { close(); run(m); }}>${m === 'ppt' ? 'Créer le PowerPoint' : 'Imprimer ou PDF'}</button></div><//>`;
 }
+// Volet du reporting : boutons d'export et réglages.
 function RepPane({ G: all }) {
   const R = repO(), [E0] = useState(expStart), o = { ...E0, ...(R.tpl !== undefined ? { tpl: R.tpl, lay: R.lay || '', tplKeep: !!R.tplKeep } : {}) }, set = (k, v, more) => setPref('rep', { ...(ui.prefs.rep || {}), [k]: v, ...more }), T = useTpl(o, set, share ? [{ id: 'ici', h: share.dir }] : []), [pv, setPv] = useState(null);
   const G = repFilter(all), l = revRows(G), cs = repCols(l), n = l.filter(x => !hasCom(x)).length, vide = !l.length, B = vide ? [] : revPlan() ? revBlocks(G) : [{ p: G[0].p, G }], many = B.length > 1, nm = b => many ? projPath(b.p) : '';
@@ -1814,6 +2125,7 @@ function RepPane({ G: all }) {
     ${pv && html`<${RepPrev} close=${() => setPv(null)} mode=${pv} T=${T} slides=${() => withTpl(T, g => repSlides(G, g))} pages=${els} run=${run} logo=${R.logo}/>`}
     ${vide && html`<p class="who">Aucune ligne ne correspond aux réglages du reporting. ${ui.prefs.rep && html`<button class="linkb inl" onClick=${() => setPref('rep', undefined)}>Réinitialiser</button>`}</p>`}${n > 0 && R.com && html`<p class="who">${n === l.length ? 'Aucun commentaire pour l’instant.' : pl(n, 'ligne') + ' sans commentaire.'} <button class="linkb inl" onClick=${() => { ui.rv = { ...ui.rv, tab: 'rev', id: l.find(x => !hasCom(x)).t.id }; paint(); }}>Compléter</button></p>`}${B.map(b => html`<section class="repb" key=${b.p.id}>${many && html`<div class="rephd"><span class="chip" style=${{ background: col(b.p) }}/><b class="grow">${projPath(b.p)}</b>${revPlan() && html`<button class="linkb inl" onClick=${() => copyPlan(b.view)}>Copier son planning</button>`}<button class="linkb inl" onClick=${() => copyRep(b.G, nm(b), cs)}>Copier sa synthèse</button></div>`}${revPlan() && html`<${PlanArt} b=${b}/>`}<div class="sheet" style=${repW()}><${RepDoc} G=${b.G} title=${nm(b)} cs=${cs}/></div></section>`)}</div>`;
 }
+// Page de revue : point d'avancement activité par activité, puis reporting.
 function Revue({ cal }) {
   const d = rep.doc, f = ui.rv || (ui.rv = { ps: null, tab: 'rev', id: null }), open = !!ui.prefs.revOpen, G = revGroups(d, cal, open), L = revRows(G), seen = L.filter(x => x.seen).length, tab = f.tab === 'rep' ? 'rep' : 'rev', i = Math.max(0, f.id ? L.findIndex(x => x.t.id === f.id) : L.findIndex(x => !x.seen)), x = L[i], box = useRef();
   const set = o => { ui.fixS = null; ui.rv = { ...ui.rv, ...o }; paint(); }, to = k => { if (k >= L.length) set({ tab: 'rep' }); else if (k >= 0) set({ id: L[k].t.id }); }, ok = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); seeNow(x.t.id); to(i + 1); };
@@ -1843,6 +2155,7 @@ function searchAll(d, q) {
     for (const t of p.tasks) { const path = ix.ups(t).map(u => u.name).reverse().join(' › '), r = rank(t.name, [p.name, path, t.notes].join(' ')); if (r < 0) continue; const s = E.S(t), n = E.plain(t.notes), hit = r === 4 && w.find(x => n.includes(x)); let note = ''; if (hit) { const raw = t.notes.replace(/\s+/g, ' '), i = Math.max(0, E.plain(raw).indexOf(hit) - 20); note = (i ? '…' : '') + raw.slice(i, i + 70) + (raw.length > i + 70 ? '…' : ''); } out.push({ r: r + .5, p, t, s, name: t.name || 'Sans nom', sub: [projPath(p) + (path ? ' › ' + path : ''), t.dur ? `${fmt(s, 's')} au ${fmt(E.E(cal, t))}` : fmt(s)].join(', '), note }); } }
   return out.map((x, i) => [x, i]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(x => x[0]);
 }
+// Dialogue de recherche d'une activité ou d'un projet (Ctrl + F).
 function FindDialog({ close }) {
   const [q, setQ] = useState(ui.lastQ || ''), [i, setI] = useState(0), box = useRef(), inp = useRef(), all = searchAll(rep.doc, q), list = all.slice(0, 60), cur = Math.min(i, list.length - 1); useLayoutEffect(() => { inp.current.focus(); inp.current.select(); }, []); useLayoutEffect(() => { const e = box.current && box.current.querySelector('.on'); if (e) e.scrollIntoView({ block: 'nearest' }); });
   const go = x => { ui.lastQ = q; close(); if (!x.t) { ui.view = x.p.id; ui.sel = null; return paint(); } if (ui.view === 'moyen' || ui.page) { const mac = isMacro(x.p, x.t); if (ui.page || !(x.t.moyen && x.t.dur) || mac) ui.view = x.p.id; } goSel(x.t.id); };
@@ -1853,6 +2166,7 @@ function FindDialog({ close }) {
 
 /* ---------- coller une liste depuis un tableur ---------- */
 const openPaste = (pid, parent = '', text = '') => { ui.paste = { pid, parent, text }; ui.dlg = 'paste'; paint(); };
+// Dialogue « Coller une liste » : activités collées depuis Excel ou un texte, colonnes reconnues, aperçu avant ajout.
 function PasteDialog({ close }) {
   const { pid, parent } = ui.paste, p = getP(rep.doc, pid), cal = E.calendar(rep.doc.settings), mac = parent && p && p.tasks.find(t => t.id === parent), sib = p ? p.tasks.filter(t => t.parent === (mac ? parent : '')) : [], last = sib[sib.length - 1];
   const [v, setV] = useState(ui.paste.text), L = E.parseList(v), dated = L.rows.some(r => r.start != null || r.end != null), [o, setO] = useState({ chain: null, moyen: false, from: E.toISO(last ? cal.next(E.E(cal, last) + 1) : mac ? E.S(mac) : cal.next(E.today())), dur: 5 }), set = (k, x) => setO(q => ({ ...q, [k]: x })), chain = o.chain ?? !dated, from = E.fromISO(o.from) ?? E.today();
@@ -1870,7 +2184,9 @@ function PasteDialog({ close }) {
 
 /* ---------- premiers créneaux libres du moyen ---------- */
 const openSlots = id => { ui.slot = { id: id || '' }; ui.dlg = 'slot'; paint(); };
+// Texte d'un créneau proposé : « Le lundi 12 janv. » ou « Du … au … ».
 const slotTxt = (cal, s, dur) => { const e = cal.end(s.start, dur); return s.start === e ? `Le ${fmt(e, 'l')} ${E.parts(e).y}` : `Du ${fmt(s.start, 'l')} au ${fmt(e, 'l')}`; };
+// Dialogue « Trouver un créneau » : premières périodes où le moyen est libre pour une durée donnée.
 function SlotDialog({ close }) {
   const d = rep.doc, cal = E.calendar(d.settings), T = E.today(), x = ui.slot.id && find(d, ui.slot.id), t = x && x.t, min = t ? E.earliest(cal, E.all(d), t).min : null, [o, setO] = useState({ dur: t ? t.dur : 5, from: E.toISO(cal.next(Math.max(T, min ?? T))), firm: false, name: '', p: (getP(d, ui.view) || d.projects[0] || {}).id, prov: false }), set = (k, v) => setO(q => ({ ...q, [k]: v }));
   const from = E.fromISO(o.from), dur = t ? t.dur : o.dur, l = from == null ? [] : E.slots(cal, d, dur, from, { n: 6, but: t && t.id, firm: o.firm }), soft = s => { const e = cal.end(s.start, dur); return E.bookings(cal, d).filter(b => b.prov && b.start <= e && s.start <= b.end && !(t && b.t.id === t.id)); };
@@ -1891,7 +2207,9 @@ function SlotDialog({ close }) {
 function resArt(r, a, b, w) {
   return withRep(r, () => withView({ view: 'moyen', detail: 'macros', links: false, crit: false, scale: '' }, () => { const d = rep.doc, cal = E.calendar(d.settings), px = w / (b - a + 1), ax = cutAxis(axis(a, b, px, ALL7)), el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); render(html`<${Defs}/><${Rail} d=${d} cal=${cal} conf=${E.conflicts(cal, d)} r=${ax} px=${px} h=${56} focus=${null}/>`, el); el.setAttribute('width', w); el.setAttribute('height', 56); return el; }), r === rep ? ui.sim : null);
 }
+// Frise d'occupation d'un moyen, dans le dialogue de recherche sur tous les moyens.
 const ResRail = ({ r, rev, a, b, w }) => { const ref = useRef(); useLayoutEffect(() => { ref.current.replaceChildren(resArt(r, a, b, w)); }, [r, rev, a, b, w, ui.prefs.skin]); return html`<div ref=${ref}/>`; };
+// Dialogue de recherche d'un créneau libre sur plusieurs moyens (plusieurs plannings).
 function AllDialog({ close }) {
   const F = useFolders(), { l, load, tick, add, err } = F, [n, setN] = useState(6), [dur, setDur2] = useState(5), [w, setW] = useState(700), box = useRef(), lr = useRef(l); lr.current = l; const here = e => !!(share && e.sp && e.sp === ui.space), R = e => here(e) ? rep : e.r;
   const go = async quiet => { for (const e of lr.current) { if (here(e)) continue; try { if (!quiet || e.r) if (!e.handle.queryPermission || await e.handle.queryPermission({ mode: 'read' }) === 'granted') await load(e); } catch (x) { /* il faudra autoriser */ } } };
@@ -1906,8 +2224,11 @@ function AllDialog({ close }) {
 
 /* ---------- exports favoris : un réglage complet et son format, propres à ce poste ---------- */
 const EXPF = { ppt: ['PowerPoint', o => exportPPTX(o)], pdf: ['Imprimer ou PDF', o => printView(o)], xlsx: ['Excel', o => exportXLSX([{ r: rep, o }], expName(o))], png: ['Image (PNG)', o => exportPNG(o)], csv: ['Tableau (CSV)', o => exportCSV(o)], ics: ['Agenda (.ics)', o => exportICS(o)] };
+// Favoris d'export utilisables dans la vue actuelle.
 const favs = () => (Array.isArray(ui.prefs.expFav) ? ui.prefs.expFav : []).filter(f => f && f.o && EXPF[f.fmt] && (f.o.view === 'moyen' || f.o.view === 'all' || (f.key === expKey() && (f.o.view === 'some' ? (f.o.pick || []).some(id => getP(rep.doc, id)) : getP(rep.doc, f.o.view)))));
+// Réglages d'export d'un favori.
 const favO = f => ({ ...EXP0, title: '', from: '', to: '', ...f.o, name: me || '' });
+// Lance un export favori en un clic.
 async function runFav(f) { const o = favO(f); if (o.tpl && f.fmt === 'ppt') { if (share) await tplScan([share.dir]); if (!ui.tpls || !ui.tpls.has(o.tpl)) { toast(`Le modèle « ${o.tpl} » n’est plus disponible : présentation PlanWil utilisée.`); o.tpl = ''; } } EXPF[f.fmt][1](o); }
 
 /* ---------- écrans ---------- */
@@ -1921,15 +2242,19 @@ function Welcome() {
       <div class="acts"><button class=${'btn' + (last ? '' : ' pri')} disabled=${!ok} onClick=${() => go()}>${last ? 'Choisir un autre dossier' : 'Choisir le dossier partagé'}</button><button class="btn" onClick=${() => demo(true)}>Essayer avec un exemple</button>${last && html`<button class="btn" disabled=${ui.busy} onClick=${() => { ui.dlg = 'multi'; paint(); }}>Exporter plusieurs plannings…</button><button class="btn" disabled=${ui.busy} onClick=${() => { ui.dlg = 'moy'; paint(); }}>Tous les moyens…</button>`}${pubs.length > 0 && html`<button class="btn" disabled=${ui.busy} onClick=${() => openPubFor(null)}>Gérer les dossiers partagés…</button>`}</div>
       <p style="margin-top:16px;font-size:13px">Tous ceux qui choisissent le même dossier travaillent sur le même planning. PlanWil y crée un sous-dossier « ${S.SUB} ». Quand le navigateur demande l’autorisation de modifier ce dossier, acceptez.</p>` : html`<p class="err">Ce navigateur ne sait pas enregistrer dans un dossier partagé. Ouvrez PlanWil.html avec Microsoft Edge ou Google Chrome.</p><button class="btn" onClick=${() => demo(true)}>Essayer avec un exemple</button>`}${ui.err && html`<p class="err">${ui.err}</p>`}</div>${ui.dlg === 'maj' && html`<${UpdateDialog} close=${() => { ui.dlg = null; paint(); }}/>`}${ui.dlg === 'multi' && html`<${MultiDialog} close=${() => { ui.dlg = null; paint(); }}/>`}${ui.dlg === 'moy' && html`<${AllDialog} close=${() => { ui.dlg = null; paint(); }}/>`}${ui.dlg === 'pub' && html`<${PubDialog} close=${() => { ui.dlg = null; paint(); }}/>`}${ui.dlg === 'join' && html`<${JoinDialog} close=${() => { ui.dlg = null; paint(); }}/>`}</div>`;
 }
+// Titre de la vue en haut du planning : nom (modifiable pour un projet), nombre de conflits, actions.
 function Title({ d, conf, cal }) {
   const p = getP(d, ui.view), vis = shown(d), cn = conf.filter(c => vis.includes(c.a.p) || (c.b && vis.includes(c.b.p))).length, ref = useRef(); useLayoutEffect(() => { if (ui.focusTitle && p) { ui.focusTitle = false; const i = ref.current.querySelector('input'); i.focus(); i.select(); } });
   if (!p) return html`<div class="title">${ui.view === 'moyen' ? html`<button class="colorb ph" aria-label="Photo du moyen" title=${d.resource.photo ? 'Photo du moyen' : 'Ajouter une photo'} onClick=${e => d.resource.photo ? openMenu(e, 'photo', 'moyen') : pickPhoto('moyen')}>${d.resource.photo ? html`<img src=${d.resource.photo} alt=""/>` : html`<${IcoPic}/>`}</button><${Field} key="res" value=${d.resource.name} aria-label="Nom du moyen" title="Cliquer pour renommer le moyen" set=${v => v.trim() && act(x => { x.resource.name = v.trim(); })}/>` : html`<strong>${ui.view === 'some' ? pl(shown(d).length, 'projet') : ui.view === 'conf' ? 'Conflits' : 'Tous les projets'}</strong>`}<span class="meta">${ui.view === 'conf' ? (conf.length ? pl(conf.length, 'conflit') : 'Aucun conflit') + '. Estompé : le contexte' : ui.view === 'some' ? viewName() : pl(d.projects.length, 'projet')}${cn && ui.view !== 'conf' ? ', ' + pl(cn, 'conflit') : ''}</span>${ui.view === 'conf' && confSet().done > 0 && html`<button class="btn small" title="Ne garder que ce qui est encore en conflit" onClick=${() => { ui.confKeep = new Set(); cleanSel(); paint(); }}>Retirer ${confSet().done > 1 ? `les ${confSet().done} activités réglées` : 'l’activité réglée'}</button>`}</div>`;
   const s = famSpan(cal, d, p), up = getP(d, p.parent), ns = E.subs(d, p).length; return html`<div class="title" ref=${ref}>${up && html`<button class="linkb upp" title="Ouvrir le projet" onClick=${() => { ui.view = up.id; ui.sel = null; paint(); }}>${up.name}</button><span class="meta">›</span>`}<button class="colorb" style=${{ background: col(p), color: txt(p) }} aria-label="Photo et couleur du projet" title="Photo et couleur du projet" onClick=${e => openMenu(e, 'color', p.id)}>${p.photo ? html`<img src=${p.photo} alt=""/>` : html`<${IcoPic}/>`}</button><${Field} key=${p.id} value=${p.name} aria-label="Nom du projet" title="Cliquer pour renommer" set=${v => v.trim() && act(x => { getP(x, p.id).name = v.trim(); }, 'p' + p.id)}/><button class="btn small opts" aria-label="Options du projet" title="Chemin critique, dupliquer, modèle, supprimer…" onClick=${e => openMenu(e, 'proj', p.id)}>Options ▾</button><span class="meta">${s ? `${fmt(s.start, 's')} au ${fmt(s.end)}, ${wd(cal.count(s.start, s.end))}, fait à ${famDone(d, p)} %` : ''}${ns ? (s ? ', ' : '') + pl(ns, 'sous-projet') : ''}</span></div>`;
 }
+// Durée écoulée en français : « il y a 5 min ».
 const ago = at => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : 'le ' + fmt(Math.floor(at / 86400000), 's'); };
+// Dialogues par code (ui.dlg) : 'bak' sauvegardes, 'exp' export, 'set' réglages…
 const DLGS = { bak: BackupDialog, imp: ImpactDialog, maj: UpdateDialog, com: ShareDialog, set: Settings, exp: ExportDialog, new: NewProject, tpl: TplDialog, res: ResolveDialog, cmp: CompareDialog, use: UsageDialog, jou: JournalDialog, find: FindDialog, paste: PasteDialog, slot: SlotDialog, moy: AllDialog, pub: PubDialog };
 /* Activités en retard : finies avant aujourd'hui, et pas faites */
 const lateMemo = new WeakMap(); const lateN = (d, cal) => { const T = E.today(), m = lateMemo.get(d); if (m && m.T === T) return m.n; let n = 0; for (const p of d.projects) { const ix = ixOf(p); for (const t of p.tasks) if (t.done < 100 && !ix.ch.has(t.id) && E.E(cal, t) < T) n++; } lateMemo.set(d, { T, n }); return n; };
+// Application : accueil, planning ou pages à part, barre latérale, dialogues, raccourcis clavier.
 class App extends Component {
   constructor() { super(); root = this; }
   componentDidUpdate() { rememberView(); }

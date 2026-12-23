@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Configurations du moyen : passages, tâches de changement, conflits, aide à la planification
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js');
 const cal=E.calendar({workdays:[0,1,2,3,4],holidays:true}),d=E.fromISO;

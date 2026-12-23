@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Mise à jour directe : choix du dossier, vérification, sauvegardes, remplacement, nouveautés
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http'),A=require('assert'),{createHash}=require('crypto'),{version}=require('../package.json');
 (async()=>{const html=fs.readFileSync(path.join(__dirname,'..','PlanWil.html'),'utf8'),sha=t=>createHash('sha256').update(t).digest('hex'),srv=http.createServer((q,r)=>{r.setHeader('content-type','text/html');r.end(html);});await new Promise(r=>srv.listen(0,'127.0.0.1',r));

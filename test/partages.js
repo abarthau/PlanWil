@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Dossiers de travail partagés : proposés à l'accueil des collègues, ouverts d'un clic après la première fois
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),os=require('os'),http=require('http'),A=require('assert'),S=require('../src/store.js'),PAGE=path.join(__dirname,'..','PlanWil.html');
 (async()=>{let css=null;const srv=http.createServer((q,r)=>{if(/partages\.css/.test(q.url)){r.statusCode=css?200:404;r.setHeader('content-type','text/css');return r.end(css||'');}r.setHeader('content-type','text/html');r.end(fs.readFileSync(PAGE));});await new Promise(r=>srv.listen(0,'127.0.0.1',r));

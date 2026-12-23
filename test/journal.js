@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Journal : retirer une action et ses conséquences, la remettre, garder ce qui a été fait depuis
 require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1440,height:900},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const W=(t=90)=>p.waitForTimeout(t),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});};

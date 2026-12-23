@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Simulation, résolution automatique, chemin critique, occupation, modèles, journal, agenda : deux postes sur un dossier partagé
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http'),A=require('assert');
 (async()=>{const html=()=>fs.readFileSync(path.join(__dirname,'..','PlanWil.html')),srv=http.createServer((q,r)=>{r.setHeader('content-type','text/html');r.end(html());});await new Promise(r=>srv.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+srv.address().port+'/';

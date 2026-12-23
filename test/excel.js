@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Export Excel : classeur valide, dates et nombres natifs, planning en couleurs, textes jamais transformés en formules
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert');
 const unzip=b=>{const o=new Map();let i=0;while(b.readUInt32LE(i)===0x04034b50){const n=b.readUInt16LE(i+26),s=b.readUInt32LE(i+18);o.set(b.toString('utf8',i+30,i+30+n),b.subarray(i+30+n,i+30+n+s));i+=30+n+s;}return o;};

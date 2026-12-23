@@ -1,7 +1,9 @@
-/* Texte mis en forme des commentaires : { t: texte brut, f: mise en forme }.
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   Texte mis en forme des commentaires : { t: texte brut, f: mise en forme }.
    f.r = [[début, fin, styles]] avec b gras, i italique, u souligné, r rouge ; f.l = [[ligne, 'u' puce ou 'o' numéro, retrait 0 à 2]].
    Le texte reste lisible seul, sans balise : aucune mise en forme ne peut contenir de code. */
 const Rich = (() => { 'use strict';
+  // Constantes : longueur maximale d'un commentaire, rouge de PlanWil, ordre des styles (gras, italique, souligné, rouge). norm range des styles dans cet ordre.
   const MAX = 4000, RED = '#c01f2b', ORDER = 'biur', norm = k => [...ORDER].filter(c => k.includes(c)).join('');
   /* Mise en forme contrôlée ; undefined s'il n'y en a pas */
   function clean(t, f) {
@@ -10,6 +12,7 @@ const Rich = (() => { 'use strict';
     const seen = new Set(), l = (Array.isArray(f.l) ? f.l : []).slice(0, 1000).filter(x => Array.isArray(x) && int(x[0]) && x[0] >= 0 && x[0] < n && (x[1] === 'u' || x[1] === 'o') && !seen.has(x[0]) && seen.add(x[0])).sort((a, b) => a[0] - b[0]).map(x => [x[0], x[1], x[2] === 1 || x[2] === 2 ? x[2] : 0]);
     if (r.length) out.r = r; if (l.length) out.l = l; return r.length || l.length ? out : undefined;
   }
+  // make crée un texte { t, f } en retirant une mise en forme vide ; same compare deux textes, mise en forme comprise.
   const make = (t, f) => { f = clean(t, f); return f ? { t, f } : { t }; }, same = (a, b) => JSON.stringify([a && a.t || '', a && a.f || null]) === JSON.stringify([b && b.t || '', b && b.f || null]);
   /* Lignes : { k, lv, n (numéro), s (position dans t), runs: [{ t, b, i, u, r }] } */
   function blocks(p) {
@@ -20,6 +23,7 @@ const Rich = (() => { 'use strict';
       const o = { k, lv, n: k === 'o' ? num[lv] : 0, s, runs }; s = e + 1; return o;
     });
   }
+  // mark donne la puce ou le numéro d'une ligne ; plain rend le texte brut avec retraits et puces (exports Excel, PowerPoint, impression).
   const mark = b => b.k === 'u' ? (b.lv ? '- ' : '• ') : b.k === 'o' ? b.n + '. ' : '', plain = p => blocks(p).map(b => '   '.repeat(b.lv) + mark(b) + b.runs.map(r => r.t).join('')).join('\n');
   /* Coupe les morceaux d'une ligne entre deux positions de cette ligne */
   const cut = (runs, a, b) => { const out = []; let at = 0; for (const r of runs) { const s = Math.max(a, at), e = Math.min(b, at + r.t.length); if (e > s) out.push({ ...r, t: r.t.slice(s - at, e - at) }); at += r.t.length; } return out; };
@@ -30,15 +34,19 @@ const Rich = (() => { 'use strict';
       if (st.length === b.lv) { const l = { list: b.k, items: [] }; if (b.lv) { const it = st[b.lv - 1].items; it[it.length - 1].kids.push(l); } else out.push(l); st.push(l); } st[b.lv].items.push({ runs: b.runs, kids: [] });
     } return out;
   }
+  // Texte mis en forme → éléments de l'éditeur. Tout est créé élément par élément, jamais à partir de HTML en texte.
   function toDom(p) {
     const D = document, f = D.createDocumentFragment(), el = (n, ...c) => { const e = D.createElement(n); e.append(...c); return e; }, run = r => { let x = D.createTextNode(r.t); for (const [k, n] of [['u', 'u'], ['i', 'i'], ['b', 'b']]) if (r[k]) x = el(n, x); if (r.r) { x = el('font', x); x.setAttribute('color', RED); } return x; }, runs = l => l.length ? l.map(run) : [D.createElement('br')];
     const list = l => el(l.list === 'o' ? 'ol' : 'ul', ...l.items.map(i => el('li', ...runs(i.runs), ...i.kids.map(list)))); for (const x of tree(p)) f.append(x.list ? list(x) : el('div', ...runs(x.runs))); return f;
   }
+  // Balises qui ouvrent un nouveau bloc, et balises ignorées au collage (scripts, images, champs de saisie…).
   const BLOC = /^(DIV|P|LI|UL|OL|H[1-6]|TABLE|TBODY|THEAD|TR|BLOCKQUOTE|SECTION|ARTICLE|PRE|DL|DT|DD|HR|ADDRESS|HEADER|FOOTER)$/, SKIP = /^(STYLE|SCRIPT|HEAD|META|TITLE|IMG|SVG|IFRAME|OBJECT|BUTTON|INPUT|SELECT|TEXTAREA|TEMPLATE|LINK|VIDEO|AUDIO)$/i;
+  // Une couleur collée est-elle un rouge ? Seul le rouge est gardé, ramené au rouge de PlanWil.
   const isRed = c => { let m = /^#([0-9a-f]{6})$/i.exec(c), v = m && [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)); if (!v && (m = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(c))) v = m.slice(1, 4).map(Number); return v ? v[0] > 150 && v[1] < 90 && v[2] < 90 : /^(red|darkred|crimson|firebrick)$/i.test(c); };
   /* Lit un texte mis en forme depuis l'éditeur, ou collé (paste) depuis Word, Excel ou une page */
   // style d'un élément collé : relu par le CSSOM, car la politique de sécurité de la page ignore les attributs style du texte collé
   const sty = n => { const v = n.getAttribute && n.getAttribute('style'); if (!v || typeof document === 'undefined') return n.style || {}; const e = document.createElement('span'); e.style.cssText = v; return e.style; };
+  // Éléments HTML → texte mis en forme. paste = true pour un texte collé d'ailleurs (Word, Outlook, page web) : seul ce que PlanWil sait afficher est gardé.
   function fromDom(root, paste) {
     const lines = []; let cur = null, li = null; const open = () => { const x = li && !li.used ? { k: li.k, lv: li.lv } : { k: '', lv: 0 }; if (li) li.used = true; lines.push(cur = { ...x, seg: [] }); };
     const walk = (n, q, list) => {

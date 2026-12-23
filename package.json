@@ -2,6 +2,7 @@
   "name": "planwil",
   "version": "1.4.0",
   "private": true,
+  "author": "abarthau",
   "license": "MIT",
   "description": "Planning Gantt de plusieurs projets qui partagent un même moyen",
   "scripts": {

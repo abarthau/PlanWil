@@ -15,9 +15,9 @@ PlanWil tient dans un seul fichier, `PlanWil.html`, à ouvrir dans Microsoft Edg
 
 ## Ce que fait PlanWil
 
-- **Planifier** : projets et sous-projets, activités sur cinq niveaux au plus, jalons, liens, avancement, notes, modèles de projet, d'activité et de macro-activité.
-- **Partager un moyen** : conflits détectés, recherche de créneaux libres, réservations à confirmer, indisponibilités, résolution automatique.
-- **Suivre** : page **À faire** avec les retards et les deux prochaines semaines, recherche dans tous les projets.
+- **Planifier** : projets et sous-projets, activités sur cinq niveaux au plus, jalons, liens, avancement, responsable, notes, modèles de projet, d'activité et de macro-activité.
+- **Partager un moyen** : conflits détectés, recherche de créneaux libres, réservations à confirmer, indisponibilités, résolution automatique, configurations du moyen (salle en réunion ou en formation…) et temps pour passer de l'une à l'autre.
+- **Suivre** : page **À faire** avec les retards et les deux prochaines semaines, filtrable par responsable, recherche dans tous les projets.
 - **Rendre compte** : passer en revue les jalons et les activités de premier niveau, les commenter avec un texte mis en forme et un correcteur orthographique local, puis sortir un reporting en PDF, Excel, PowerPoint ou à coller dans un message.
 - **Décider** : simulation sans toucher au planning commun, chemin critique, marge de chaque activité, taux d'occupation.
 - **Voir tous les moyens** : l'occupation de chaque machine sur un seul écran.
@@ -79,7 +79,7 @@ La liste de gauche donne les vues et les projets. Le reste est rangé dans le **
 - **Jalons**, bouton en haut puis **Gérer les jalons…** : tableau des jalons d'entrée (livraisons de matériel…) et de sortie (expéditions, revues…), où l'on ajoute, modifie et supprime, avec probabilité, note, symbole, état et export Excel.
 - **À faire** : ce qui est en retard, commence, se termine ou se poursuit, semaine par semaine.
 - **Revue** : les jalons puis les activités de premier niveau, un par un, pour mettre à jour dates et commentaires et sortir un reporting.
-- **Le moyen** : occupation par projet et par macro-activité (un clic montre le détail), taux d'occupation, conflits, ordre de passage et indisponibilités.
+- **Le moyen** : occupation par projet et par macro-activité (un clic montre le détail), taux d'occupation, conflits, ordre de passage, indisponibilités et configurations.
 
 ![Tous les projets et leurs liens](docs/projets.png)
 
@@ -97,6 +97,8 @@ La liste de gauche donne les vues et les projets. Le reste est rangé dans le **
 | Replier, déplier | Cliquer sur la flèche de la macro-activité, ou les boutons **1**, **2**… et **Tous** en tête de colonne |
 | Réserver le moyen | Activer la colonne « Moyen » de l'activité |
 | Réserver sans être sûr | Cocher **Réservation à confirmer** dans le panneau de droite |
+| Donner un responsable | Saisir son nom dans le panneau de droite ; PlanWil propose les noms déjà utilisés |
+| Demander une configuration du moyen | Choisir la **Configuration** dans le panneau de droite, ou pour tout un projet : menu **Options** du projet |
 | Trouver une période libre | **Trouver un créneau…**, dans la vue du moyen |
 | Déplacer une activité | Glisser la barre, ou touches ← et → |
 | Déplacer aussi toute la suite | Maj + glisser |
@@ -124,7 +126,7 @@ Une activité peut dépendre d'une activité d'un autre projet : si la première
 
 Il y a conflit quand deux projets différents occupent le moyen le même jour, ou quand le moyen est indisponible. Dans la vue du moyen, vous pouvez décaler un projet au prochain créneau libre, ou cliquer sur **Résoudre automatiquement** pour traiter tous les conflits, selon l'ordre actuel ou la priorité des projets.
 
-Si le moyen change de configuration (salle en réunion, formation…), listez ses configurations et le temps pour passer de l'une à l'autre. Chaque changement est une tâche, proposée en modèle ; sans elle, PlanWil signale un conflit. L'aide à la planification peut regrouper les activités d'une même configuration. Voir [Configurations](https://github.com/abarthau/PlanWil/wiki/Le-moyen-et-les-conflits#configurations).
+Si le moyen change de configuration (salle en réunion, formation…), listez ses configurations et le temps pour passer de l'une à l'autre, sous les indisponibilités de la vue du moyen. Chaque changement est une tâche, proposée en modèle ; sans elle, PlanWil signale un conflit. Une configuration se demande activité par activité, ou pour tout un projet. Une bande de couleur, sous la frise du moyen, montre dans quelle configuration il se trouve. L'aide à la planification peut regrouper les activités d'une même configuration. Voir [Configurations](https://github.com/abarthau/PlanWil/wiki/Le-moyen-et-les-conflits#configurations).
 
 Un planning gère un seul moyen : pour un autre moyen, utilisez un autre dossier. **Tous les moyens**, dans le **Menu**, les montre ensemble.
 
@@ -178,11 +180,11 @@ Les **Réglages** sont dans le **Menu**, à gauche.
 - **Exports** : emplacement des fichiers (dossier de travail par défaut, ou téléchargements), contenu et mise en page. Ces choix restent sur votre poste.
 - **Sauvegardes** : intervalle et nombre des copies automatiques, communs à tous.
 - **Aide** : premiers pas, légende, questions fréquentes et raccourcis, lisibles sans connexion.
-- **À propos** : version, mise à jour, licence et liens du projet.
+- **À propos** : version, mise à jour, vos données, sécurité et tests, licence et liens du projet.
 
 ### Exporter
 
-**Exporter** ouvre une fenêtre avec aperçu. Choisissez la vue, le détail (projets, macro-activités ou toutes les activités), l'échelle, la période et le papier. Le logo, la date du jour, le nom de la personne, la légende, un titre et un pied de page peuvent figurer sur l'image, le PDF et la présentation PowerPoint, dont les formes restent modifiables. PlanWil retient vos choix d'un export à l'autre.
+**Exporter** ouvre une fenêtre avec aperçu. Choisissez la vue (ou les projets au choix), le détail (projets, macro-activités ou toutes les activités), l'échelle, la période et le papier. Le logo, la date du jour, le nom de la personne, la légende, un titre et un pied de page peuvent figurer sur l'image, le PDF et la présentation PowerPoint, dont les formes restent modifiables. PlanWil retient vos choix d'un export à l'autre. Les fichiers vont dans le dossier de travail, et **Ouvrir après l'export** les ouvre aussitôt.
 
 **Commencer à aujourd'hui** place la date du jour au bord gauche du planning et retire les activités terminées.
 
@@ -227,9 +229,12 @@ Ne modifiez pas et ne supprimez pas les fichiers `poste-*.json` : ensemble, ils 
 - Les données restent dans votre dossier : voir [ci-dessus](#où-sont-vos-données).
 - La page n'exécute que ses propres scripts, vérifiés par leur empreinte, et ne peut contacter que GitHub, pour chercher une mise à jour.
 - Les fichiers lus sont contrôlés : une donnée abîmée ou falsifiée est écartée.
+- Le navigateur refuse de transformer un texte en HTML ou en code (Trusted Types) : un nom, une note ou un fichier piégé ne peut rien exécuter.
 - Les droits d'accès sont ceux du partage Windows. Les fichiers ne sont pas chiffrés et les noms sont déclaratifs.
 
-GitHub teste chaque version avant sa publication, sécurité comprise : page [Tests avant publication](https://github.com/abarthau/PlanWil/wiki/Tests-avant-publication) du wiki.
+**Recommandations de l'ANSSI.** Le guide de l'ANSSI sur la sécurité côté navigateur (*Recommandations pour la mise en œuvre d'un site web : maîtriser les standards de sécurité côté navigateur*, 63 recommandations) a été repris une à une. Celles qui s'appliquent à PlanWil sont respectées, et chacune est vérifiée par un test automatique (`test/anssi.test.js`) ; les autres, sur le serveur ou les cookies, sont sans objet. Le détail, recommandation par recommandation : [Grille ANSSI](https://github.com/abarthau/PlanWil/wiki/Grille-ANSSI). C'est un travail du projet, pas une certification par l'ANSSI.
+
+**Tests avant chaque version.** GitHub reconstruit `PlanWil.html` à partir du code et lance plus d'un millier de vérifications, dont des plannings piégés, des tentatives d'injection et la grille ANSSI ; une seule erreur, et rien n'est publié. Il vérifie aussi que Preact et HTM sont identiques à leur version officielle, analyse le code avec CodeQL et publie une note OpenSSF Scorecard. Voir [Tests avant publication](https://github.com/abarthau/PlanWil/wiki/Tests-avant-publication).
 
 Protections, limites et bonnes pratiques : page [Sécurité](https://github.com/abarthau/PlanWil/wiki/Securite) du wiki. Pour signaler une faille : [SECURITY.md](SECURITY.md).
 
@@ -240,6 +245,7 @@ Protections, limites et bonnes pratiques : page [Sécurité](https://github.com/
 - Les droits d'accès sont ceux du partage Windows : toute personne qui peut écrire dans le dossier peut modifier le planning.
 - La plus petite durée est d'un jour : il n'y a ni demi-journées ni heures.
 - L'export agenda (.ics) est une copie à un instant donné : il ne se met pas à jour dans Outlook.
+- Ouvert directement depuis un lecteur réseau, Edge peut ne jamais afficher sa demande d'accès au dossier : PlanWil le signale. Copiez alors `PlanWil.html` sur le poste (le bureau, par exemple) et ouvrez-le de là.
 
 ## Développement
 
@@ -253,7 +259,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run build` assemble `src/` dans `PlanWil.html`. Ce fichier est versionné : reconstruisez-le avant chaque commit.
+`npm run build` assemble `src/` dans `PlanWil.html`. Ce fichier est versionné : reconstruisez-le avant chaque commit. `npm test` comprend les tests de la grille ANSSI ; pendant `npm run test:e2e`, le moindre refus de la politique de sécurité fait échouer le test.
 
 | Fichier | Rôle |
 | --- | --- |
@@ -262,14 +268,17 @@ npm run test:e2e
 | `src/pptx.js`, `src/xlsx.js` | Exports PowerPoint et Excel |
 | `src/texte.js`, `src/ortho.js`, `src/dico-fr.js` | Texte mis en forme, correcteur et dictionnaire français |
 | `src/app.js`, `src/style.css` | Interface |
-| `src/vendor-htm-preact.js` | Bibliothèques HTM et Preact |
+| `src/vendor-htm-preact.js` | Bibliothèques HTM et Preact, copie exacte de `htm@3.1.1` |
+| `test/` | Tests unitaires (`*.test.js`) et tests dans le navigateur |
+
+Chaque fichier commence par son rôle et son plan, et chaque fonction est précédée d'une ligne qui dit à quoi elle sert. Lisez d'abord les principes en tête de `src/app.js`.
 
 Le fonctionnement interne et le format des fichiers sont décrits dans le wiki : [Pour les développeurs](https://github.com/abarthau/PlanWil/wiki/Pour-les-developpeurs).
 
-Pour publier une version, changez le numéro dans `package.json`, reconstruisez, complétez `CHANGELOG.md`, puis poussez une étiquette `v1.1.1` par exemple. GitHub lance les tests et joint `PlanWil.html` et son empreinte à la version publiée.
+Pour publier une version, changez le numéro dans `package.json`, reconstruisez, complétez `CHANGELOG.md`, puis poussez une étiquette `v1.4.0` par exemple. GitHub lance les tests et joint `PlanWil.html` et son empreinte à la version publiée.
 
 ## Licences
 
-PlanWil est distribué sous licence MIT : voir [LICENSE](LICENSE).
+PlanWil est distribué sous licence MIT, © 2026 abarthau : voir [LICENSE](LICENSE).
 
 Il embarque [Preact](https://github.com/preactjs/preact) (MIT) et [HTM](https://github.com/developit/htm) (Apache 2.0), ainsi que le dictionnaire orthographique français « Classique » d'Olivier R. et de ses contributeurs ([grammalecte.net](https://grammalecte.net/), MPL 2.0). Les textes des licences sont dans `licences/`.

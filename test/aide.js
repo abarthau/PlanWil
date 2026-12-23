@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Réglages : Aide et À propos, sans aucune connexion
 require('./jour.js');const {chromium}=require('playwright'),path=require('path'),fs=require('fs'),A=require('assert'),{version}=require('../package.json');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1320,height:760},locale:'fr-FR'}),errs=[],net=[];p.on('pageerror',e=>errs.push(e.stack));p.on('request',r=>{if(/^http/.test(r.url()))net.push(r.url());});const W=()=>p.waitForTimeout(150),tab=t=>p.click(`[role=tab] >> text="${t}"`),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});};

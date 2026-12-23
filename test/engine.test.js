@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js');
 const d=E.fromISO, cal=E.calendar({workdays:[0,1,2,3,4],holidays:true});
 const T=(id,start,dur,o={})=>({id,name:id,start,dur,moyen:false,done:0,notes:'',preds:[],...o});

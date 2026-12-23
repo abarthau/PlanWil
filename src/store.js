@@ -1,11 +1,18 @@
-/* PlanWil – données partagées.
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   PlanWil – données partagées.
    Le planning est éclaté en petites valeurs datées (« t:abc.start » → [horodatage, valeur]).
    Chaque poste n'écrit QUE son propre fichier ; le planning affiché est la réunion de tous les
    fichiers, la valeur la plus récente l'emportant champ par champ. Il n'y a donc jamais deux
-   personnes qui écrivent dans le même fichier. */
+   personnes qui écrivent dans le même fichier.
+
+   Plan : document <-> valeurs à plat (flatten, materialize) · réplique en mémoire (Replica : modifications, annuler,
+     journal) · dossier partagé (Share : lecture, écriture, présence, sauvegardes) · éléments communs à plusieurs plannings
+     · dossiers de travail partagés (PlanWil-partages.css) · mémoire du navigateur (idb). */
 (function (root) {
   'use strict';
+  // Le moteur de planification, partagé avec les tests Node.
   const E = root.Engine || require('./engine.js');
+  // Égalité profonde de deux valeurs simples (via leur JSON).
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   /* ----- document <-> valeurs ----- */
@@ -17,6 +24,7 @@
       x.ord = nx == null ? Math.floor(prev) + 1000 : (prev + nx) / 2;
     }
   }
+  // Document → valeurs à plat (« t:abc.start » → valeur). raw : sans renuméroter l'ordre des projets.
   function flatten(doc, raw) {                    // raw : sans toucher aux numéros d'ordre
     const f = new Map();
     f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('r.confs', doc.resource.confs || []); f.set('r.chg', doc.resource.chg || []); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
@@ -35,14 +43,18 @@
     }
     return f;
   }
+  // Clés qui disent qu'un élément existe (projet, tâche, lien, arrêt…) : leur disparition vaut suppression.
   const isExistence = k => k[0] === 'b' || k[0] === 'm' || k[0] === 'c' || k[0] === 'l' || k.endsWith('.x');
+  // Différences entre deux états à plat : [clé, ancienne valeur, nouvelle valeur].
   function diff(a, b) {                           // [clé, ancienne, nouvelle]
     const out = [];
     for (const [k, v] of b) if (!same(a.get(k), v)) out.push([k, a.get(k) ?? null, v]);
     for (const [k, v] of a) if (!b.has(k) && isExistence(k)) out.push([k, v, null]);
     return out;
   }
+  // Champs connus d'un projet (PA) et d'une tâche (TA). Tout nouveau champ doit être ajouté ici ET dans flatten, sinon il est perdu.
   const PA = new Set(['x', 'name', 'photo', 'color', 'ord', 'parent', 'conf']), TA = new Set(['x', 'p', 'parent', 'mil', 'sym', 'prov', 'prob', 'pt', 'ign', 'conf', 'cfrom', 'who', 'name', 'start', 'dur', 'moyen', 'done', 'notes', 'ord']);
+  // Valeurs à plat → document. still : sans recalculer les dates.
   function materialize(map, still) {              // still : sans décaler les dates
     const raw = { format: 'planwil', version: 1, resource: { closures: [] }, settings: {}, library: [], templates: [], projects: [] }, P = new Map(), T = new Map(), links = [];
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
@@ -68,7 +80,9 @@
 
   /* ----- réplique en mémoire ----- */
   const sizes = new WeakMap(), sizeOf = e => { let n = sizes.get(e.ch); if (n == null) sizes.set(e.ch, n = JSON.stringify(e.ch).length); return n; };
+  // La valeur la plus récente l'emporte ; à égalité d'horodatage, le nom du poste départage, pour que tous les postes choisissent la même.
   const newer = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[2] > b[2]);
+  // Réplique du planning sur ce poste : toutes les valeurs connues (map), celles écrites ici (own), annuler/rétablir, journal.
   class Replica {
     constructor(client) { this.client = client; this.map = new Map(); this.own = new Map(); this.clock = 0; this.undoStack = []; this.redoStack = []; this.log = []; this.user = ''; this.refresh(); }
     refresh() { this.doc = materialize(this.map); }
@@ -151,18 +165,24 @@
   /* ----- dossier partagé ----- */
   /* lignes de journal lues sur le partage : uniquement du texte et des nombres */
   const tx = (x, n) => typeof x === 'string' ? x.slice(0, n) : '', cleanLog = l => (Array.isArray(l) ? l : []).filter(e => e && typeof e === 'object' && typeof e.id === 'string' && Number.isFinite(e.at)).map(e => ({ ...e, user: tx(e.user, 200), text: tx(e.text, 4000), ch: cleanCh(e.ch), rm: tx(e.rm, 80) || undefined }));
+  // Nettoie une liste de changements lue sur disque (journal).
   const cleanCh = l => { if (!Array.isArray(l)) return undefined; const r = l.filter(c => Array.isArray(c) && typeof c[0] === 'string' && c.length >= 3).map(c => [c[0], c[1] ?? null, c[2] ?? null, ...(c[3] ? [1] : [])]); return r.length ? r : undefined; };
   /* Lignes du journal encore en vigueur : une action retirée disparaît, et revient si son retrait est lui-même retiré */
   const activeLog = l => { const off = new Set(); for (const e of [...l].sort((a, b) => b.at - a.at)) if (e.rm && !off.has(e.id)) off.add(e.rm); return l.filter(e => !off.has(e.id)); };
+  // Dossier des données dans le dossier partagé, sous-dossier des sauvegardes, nom des copies automatiques et leur date.
   const SUB = 'PlanWil-donnees', BAK = 'sauvegardes', AUTO = /^auto-(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)(\d\d)\.json$/, autoAt = n => { const [, y, m, d, h, i, s] = AUTO.exec(n).map(Number); return new Date(y, m - 1, d, h, i, s).getTime(); };
+  // Petite pause, pour réessayer une lecture ou une écriture.
   const wait = ms => new Promise(r => setTimeout(r, ms));
   /* À plusieurs, un fichier peut changer entre le moment où on l'ouvre et celui où on le lit. Le navigateur refuse alors la lecture
      (InvalidStateError, NotReadableError…) : c'est passager, il suffit de rouvrir le fichier. */
   const passing = e => !!e && /^(InvalidStateError|NotReadableError|AbortError|UnknownError|OperationError|SyntaxError)$/.test(e.name);
+  // Lit un fichier, en réessayant s'il change pendant la lecture (fréquent à plusieurs) ; renvoie le contenu, une signature et la date.
   async function readFile(fh, parse = x => x, tries = 5) {
     for (let i = 1; ; i++) { try { const f = await fh.getFile(); return { json: parse(await f.text()), sig: f.lastModified + ':' + f.size, at: f.lastModified }; } catch (e) { if (i >= tries || !(passing(e) || (e.name === 'NotFoundError' && i < 3))) throw e; await wait(60 * i + Math.random() * 60); } }
   }
+  // Lit un fichier JSON.
   const readJSON = (fh, tries) => readFile(fh, JSON.parse, tries);
+  // Écrit un fichier texte, en réessayant si le partage réseau refuse un moment.
   async function writeText(dir, name, text) {
     let err; for (let i = 0; i < 6; i++) {
       let w; try { const fh = await dir.getFileHandle(name, { create: true }); w = await fh.createWritable(); await w.write(text); await w.close(); return; }
@@ -190,12 +210,15 @@
   }
   /* ----- modèles PowerPoint : sous-dossier « modeles », et fichiers .potx posés à côté du planning ----- */
   const TPL = 'modeles', isTpl = n => /\.(potx|pptx|potm|pptm)$/i.test(n) && !n.startsWith('~$');
+  // Dossier « PlanWil-donnees » du dossier choisi (le dossier choisi lui-même s'il porte ce nom).
   async function subOf(dir) { const own = n => n.toLowerCase() === SUB.toLowerCase(); if (own(dir.name)) return dir; let f = null; for await (const [k, h] of dir.entries()) if (h.kind === 'directory' && own(k) && (!f || k === SUB)) f = h; return f; }
+  // Modèles PowerPoint (.potx, .potm) trouvés dans le dossier et dans ses données.
   async function templates(dir) {
     const out = new Map(), sub = await subOf(dir); for await (const [k, h] of dir.entries()) if (h.kind === 'file' && /\.pot[xm]$/i.test(k) && isTpl(k)) out.set(k, h);
     if (sub) { try { for await (const [k, h] of (await sub.getDirectoryHandle(TPL)).entries()) if (h.kind === 'file' && isTpl(k)) out.set(k, h); } catch (e) { if (e.name !== 'NotFoundError') throw e; } }
     return [...out].map(([name, h]) => ({ name, file: () => h.getFile() })).sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
   }
+  // Range un modèle PowerPoint dans les données du planning.
   async function addTemplate(dir, name, data) { const sub = await subOf(dir); await writeText(await sub.getDirectoryHandle(TPL, { create: true }), name, data); }
   /* ----- éléments communs à plusieurs plannings -----
      Un arrêt garde son identifiant en passant d'un planning à l'autre : le partager de nouveau le met à jour, sans doublon. */
@@ -223,6 +246,7 @@
     }
     return out;
   }
+  // Partage : lit les fichiers des autres postes, écrit celui de ce poste, signale qui est là et l'état de la connexion.
   class Share {
     constructor({ dir, replica, user, cache, onChange, onStatus, onPresence, agenda }) {
       Object.assign(this, { dir, r: replica, user, cache, onChange, onStatus, onPresence, agenda }); this.here = null; this.beatAt = 0; this.peers = new Map(); this.logs = new Map(); replica.user = user; this.sigs = new Map(); this.users = new Map(); this.dirty = false; this.rev = 0; this.n = 0; this.file = 'poste-' + replica.client + '.json'; this.late = new Map(); this.fails = 0;
@@ -359,18 +383,24 @@
   /* Dossiers de travail partagés : une liste posée à côté de PlanWil.html, dans un fichier de style.
      Une page ouverte depuis un dossier ne peut pas lire un fichier voisin, sauf une feuille de style : la liste y est une simple variable, jamais exécutée. */
   const PUB = 'PlanWil-partages.css', VAR = '--planwil-partages';
+  // Nettoie un texte lu dans un fichier : caractères de contrôle et d'inversion de sens retirés, longueur limitée.
   const clean = (x, n) => typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, n) : '';
   /* Chemin Windows, tel que copié dans l'Explorateur (guillemets compris) ; null s'il n'est pas complet */
   const winPath = s => { const p = clean(s, 1000).replace(/^["'\u201c\u00ab\s]+|["'\u201d\u00bb\s]+$/g, '').replace(/\//g, '\\').replace(/(.)\\{2,}/g, '$1\\').replace(/\\+$/, ''); return /^[a-z]:(\\[^<>:"|?*]+)?$/i.test(p) || /^\\\\[^\\<>:"|?*]+\\[^<>:"|?*]+$/.test(p) ? p : null; };
+  // Sous-dossiers de dir qui mènent à p (chemins Windows) ; null si p n'est pas dans dir.
   const under = (p, dir) => { const a = p.toLowerCase(), b = dir.toLowerCase(); return a === b ? [] : a.startsWith(b + '\\') ? p.slice(dir.length + 1).split('\\') : null; };      // sous-dossiers de dir jusqu'à p
   /* Le même dossier, vu d'un autre poste : base et here désignent tous deux le dossier de PlanWil.html (lettre de lecteur différente, ou chemin réseau) */
   function seenFrom(path, base, here) {
     if (!base || !here) return path; const a = base.split('\\'), b = here.split('\\'); while (a.length > 1 && b.length > (here.startsWith('\\\\') ? 4 : 1) && a[a.length - 1].toLowerCase() === b[b.length - 1].toLowerCase()) { a.pop(); b.pop(); }
     const r = under(path, a.join('\\')); return r ? [...b, ...r].join('\\') : path;
   }
+  // Nettoie la liste des dossiers de travail partagés : 200 au plus, chemins Windows valides seulement.
   const pubClean = l => (Array.isArray(l) ? l : []).slice(0, 200).map(e => { const path = e && typeof e === 'object' && winPath(e.path), id = path && clean(e.id, 60); return id ? { id, name: clean(e.name, 120) || path.split('\\').pop(), path, base: winPath(e.base) || '', by: clean(e.by, 120), at: Number.isFinite(e.at) ? e.at : 0 } : null; }).filter((e, i, a) => e && a.findIndex(x => x && x.id === e.id) === i);
+  // Contenu du fichier PlanWil-partages.css, qui transporte la liste des dossiers de travail (une feuille de style est le seul fichier que la page peut lire à côté d'elle sans autorisation).
   const pubText = l => `/* Dossiers de travail partagés. Fichier géré par PlanWil : ne pas modifier à la main. */\n:root{${VAR}:"${encodeURIComponent(JSON.stringify(l))}"}\n`;
+  // Relit la liste des dossiers de travail depuis ce fichier ; liste vide s'il est abîmé.
   const pubParse = s => { try { const m = /%[\w%!'()*.~-]+/.exec(String(s)); return m ? pubClean(JSON.parse(decodeURIComponent(m[0]))) : []; } catch (e) { return []; } };
+  // Charge PlanWil-partages.css, posé à côté de PlanWil.html, et en extrait la liste.
   function pubLoad() {
     return new Promise(ok => { const l = document.createElement('link'); let done = false; const end = v => { if (done) return; done = true; l.remove(); ok(v); }; l.rel = 'stylesheet'; l.href = PUB + '?' + Date.now(); l.onerror = () => end([]); l.onload = () => end(pubParse(getComputedStyle(document.documentElement).getPropertyValue(VAR))); setTimeout(() => end([]), 5000); document.head.append(l); });
   }
@@ -379,7 +409,9 @@
     let now = []; try { now = pubParse((await readFile(await dir.getFileHandle(PUB))).json.split('{')[1]); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     const l = pubClean(fn(now)); await writeText(dir, PUB, pubText(l)); return l;
   }
+  // Le dossier contient-il un planning ?
   const hasPlan = async dir => !!await subOf(dir);
+  // Interface publique de ce fichier.
   const api = { passing, PUB, winPath, under, seenFrom, pubClean, pubText, pubParse, pubLoad, pubEdit, hasPlan, flatten, diff, materialize, Replica, Share, readOnly, writeText, writeNew, copyShared, goneFrom, idb, SUB, templates, addTemplate, isTpl, activeLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Store = api;
 })(this);

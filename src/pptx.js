@@ -1,15 +1,19 @@
-/* Export PowerPoint. Le dessin de l'export (SVG) est traduit en formes PowerPoint, qui restent modifiables,
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   Export PowerPoint. Le dessin de l'export (SVG) est traduit en formes PowerPoint, qui restent modifiables,
    puis rangé dans un fichier .pptx : une archive zip de fichiers XML. Aucune bibliothèque externe. */
 const Pptx = (() => { 'use strict';
   // Trusted Types : seule cette règle permet de lire le XML d'un modèle PowerPoint, dans un document inerte (rien ne s'y exécute)
   const TT = typeof trustedTypes !== 'undefined' ? trustedTypes.createPolicy('planwil-modele', { createHTML: s => s }) : { createHTML: s => s };
+  // Dimensions d'une diapositive 16/9 en EMU (unité de PowerPoint : 914 400 par pouce), marge, et espaces de noms XML communs.
   const SW = 12192000, SH = 6858000, M = 274320, NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', CT = 'application/vnd.openxmlformats-officedocument.presentationml.';
   // eslint-disable-next-line no-control-regex
   const esc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   /* ---------- archive zip, sans compression ---------- */
   const crcT = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  // Somme de contrôle CRC-32 exigée par le format zip.
   const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  // Archive zip sans compression : suffisant pour des fichiers XML, et sans bibliothèque.
   function zip(files) {
     const enc = new TextEncoder(), out = [], dir = []; let at = 0;
     const rec = (sig, f) => { const a = []; for (const [v, n] of [[sig, 4], ...f]) for (let i = 0; i < n; i++) a.push((v >>> (8 * i)) & 255); return Uint8Array.from(a); };
@@ -36,6 +40,7 @@ const Pptx = (() => { 'use strict';
 
   /* ---------- dessin -> formes ---------- */
   const solid = (c, al) => { if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return '<a:noFill/>'; const h = c.length === 4 ? [...c.slice(1)].map(x => x + x).join('') : c.slice(1); return `<a:solidFill><a:srgbClr val="${h.toUpperCase()}">${al < 1 ? `<a:alpha val="${Math.round(al * 1e5)}"/>` : ''}</a:srgbClr></a:solidFill>`; };
+  // Remplissage PowerPoint d'une forme : aucun, hachuré (indisponibilités) ou couleur unie, avec transparence.
   const fillOf = (f, al, pat) => !f || f === 'none' || f === 'transparent' ? '<a:noFill/>' : /hg/.test(f) ? '<a:pattFill prst="wdUpDiag"><a:fgClr><a:srgbClr val="C7CBD0"/></a:fgClr><a:bgClr><a:srgbClr val="F0F1F3"/></a:bgClr></a:pattFill>' : /^url/.test(f) ? `<a:pattFill prst="wdUpDiag"><a:fgClr><a:srgbClr val="${/hc/.test(f) ? 'D3202E' : '8A939C'}"/></a:fgClr><a:bgClr><a:srgbClr val="${pat}"/></a:bgClr></a:pattFill>` : solid(f, al);
   function path(d) {                              // tracé -> segments absolus
     const t = d.match(/[a-z]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/gi) || [], out = []; let i = 0, c = '', x = 0, y = 0, sx = 0, sy = 0; const n = () => +t[i++];
@@ -84,18 +89,26 @@ const Pptx = (() => { 'use strict';
 
   /* ---------- fichier ---------- */
   const tree = x => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${x}</p:spTree></p:cSld>`;
+  // Fichier de relations (.rels) : liens entre les parties de la présentation.
   const relx = l => HEAD + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${l.map(([t, to], i) => `<Relationship Id="rId${i + 1}" Type="${/^http/.test(t) ? t : REL + t}" Target="${to}"/>`).join('')}</Relationships>`;
   /* Sans modèle : titre en haut à gauche, logo à droite, le planning dessous */
   const TITLE = { x: 365760, y: 228600, w: 9300000, h: 420000 }, BASE = { w: SW, h: SH, title: TITLE, area: { x: 365760, y: 730000, w: SW - 2 * 365760, h: SH - 730000 - 230000 }, logo: { x: SW - 365760 - 1700000, y: 250000, w: 1700000, h: 380000, right: true }, foot: false };
+  // Zone de texte PowerPoint : libre, ou espace réservé de la mise en page (titre, corps).
   const textSp = (id, name, ph, t, spPr = '') => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${ph ? '><a:spLocks noGrp="1"/></p:cNvSpPr>' : ' txBox="1"/>'}<p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr>${spPr}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${t}</a:p></p:txBody></p:sp>`, run = t => `<a:r><a:rPr lang="fr-FR" dirty="0"/><a:t>${esc(t)}</a:t></a:r>`;
+  // Espace réservé du titre, à la position fixée par TITLE.
   const titlePh = `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Titre"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${TITLE.x}" y="${TITLE.y}"/><a:ext cx="${TITLE.w}" cy="${TITLE.h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p><a:r><a:rPr lang="fr-FR"/><a:t>Titre</a:t></a:r></a:p></p:txBody></p:sp>`;
+  // Couleurs du thème de la présentation (texte, fond, accents), proches de celles de PlanWil.
   const CLR = [['dk1', '15181B'], ['lt1', 'FFFFFF'], ['dk2', '555D66'], ['lt2', 'E9ECEF'], ['accent1', '1D5FC4'], ['accent2', 'D3202E'], ['accent3', '8A96A1'], ['accent4', '6BB0EC'], ['accent5', 'C2560A'], ['accent6', '4A8428'], ['hlink', '1D5FC4'], ['folHlink', '7A55CC']];
+  // Remplissage « couleur du thème » et police du thème (Segoe UI).
   const ph = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>', font = t => `<a:${t}><a:latin typeface="Segoe UI"/><a:ea typeface=""/><a:cs typeface=""/></a:${t}>`;
+  // Thème de la présentation : couleurs, polices et effets.
   const theme = HEAD + `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="PlanWil"><a:themeElements><a:clrScheme name="PlanWil">${CLR.map(([n, c]) => `<a:${n}><a:srgbClr val="${c}"/></a:${n}>`).join('')}</a:clrScheme><a:fontScheme name="PlanWil">${font('majorFont')}${font('minorFont')}</a:fontScheme><a:fmtScheme name="PlanWil"><a:fillStyleLst>${ph.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${[6350, 12700, 19050].map(w => `<a:ln w="${w}">${ph}</a:ln>`).join('')}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${ph.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
+  // Charge une image (logo, photo) ; null si elle est illisible, plutôt qu'une erreur.
   const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
   /* Tableau natif, modifiable dans PowerPoint. cols : largeurs ; rows : { h, cells: [{ t, b, c, fill, span, sz }] } ; paras à la place de t : lignes mises en forme (voir Rich.blocks) */
   const CELL = { x: 70000, y: 36000 }, LIST = 160000;
+  // Tableau natif PowerPoint (modifiable) : largeurs de colonnes, lignes, cellules avec texte mis en forme et couleur de fond.
   function table({ cols, rows }, box, id, theme) {
     const face = theme ? '<a:latin typeface="+mn-lt"/>' : '<a:latin typeface="Segoe UI"/><a:cs typeface="Segoe UI"/>', no = ['L', 'R', 'T'].map(k => `<a:ln${k} w="0"><a:noFill/></a:ln${k}>`).join('');
     const cell = c => { const rp = `lang="fr-FR" sz="${Math.round((c.sz || 11) * 100)}" b="${c.b ? 1 : 0}" dirty="0"`, look = solid(c.c || '#15181b') + face; const para = q => { const lv = (q.lv || 0) + 1, m = q.k ? ` marL="${lv * LIST}" indent="${q.cont ? 0 : -LIST}"` : '', bu = !q.k ? '' : q.cont ? '<a:buNone/>' : q.k === 'o' ? `<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"${q.n > 1 ? ` startAt="${q.n}"` : ''}/>` : `<a:buFont typeface="Arial"/><a:buChar char="${q.lv ? '–' : '•'}"/>`; return `<a:p>${q.k ? `<a:pPr${m}>${bu}</a:pPr>` : ''}${q.runs.length ? q.runs.map(r => `<a:r><a:rPr lang="fr-FR" sz="${Math.round((c.sz || 11) * 100)}" b="${r.b ? 1 : 0}" i="${r.i ? 1 : 0}"${r.u ? ' u="sng"' : ''} dirty="0">${solid(r.r ? Rich.RED : r.soft ? '#555d66' : '#15181b') + face}</a:rPr><a:t>${esc(r.t)}</a:t></a:r>`).join('') : `<a:endParaRPr ${rp}/>`}</a:p>`; }; return `<a:tc${c.span > 1 ? ` gridSpan="${c.span}"` : ''}><a:txBody><a:bodyPr/><a:lstStyle/>${c.paras ? c.paras.map(para).join('') : String(c.t ?? '').split('\n').map(s => s ? `<a:p><a:r><a:rPr ${rp}>${look}</a:rPr><a:t>${esc(s)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr ${rp}/></a:p>`).join('')}</a:txBody><a:tcPr marL="${CELL.x}" marR="${CELL.x}" marT="${CELL.y}" marB="${CELL.y}">${no}<a:lnB w="6350">${solid('#c9cfd4')}</a:lnB>${c.fill ? solid(c.fill) : '<a:noFill/>'}</a:tcPr></a:tc>` + '<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="fr-FR"/></a:p></a:txBody><a:tcPr/></a:tc>'.repeat(Math.max(0, (c.span || 1) - 1)); };
@@ -139,11 +152,17 @@ const Pptx = (() => { 'use strict';
   /* ---------- modèles de l'entreprise (.potx, .pptx) ----------
      On garde le masque, les dispositions, le thème et les images du modèle ; le planning vient dans de nouvelles diapositives. */
   const text = u => new TextDecoder().decode(u), kids = (n, t) => n ? [...n.children].filter(c => c.localName === t) : [], kid = (n, ...p) => p.reduce((x, t) => kids(x, t)[0], n), RNS = REL.slice(0, -1), PNS = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+  // Lecture et écriture du XML d'un modèle ; un fichier illisible donne un message clair.
   const xml = u => { const d = new DOMParser().parseFromString(TT.createHTML(text(u)), 'application/xml'); if (d.querySelector('parsererror')) throw new Error('Ce fichier est abîmé.'); return d; }, ser = d => HEAD + new XMLSerializer().serializeToString(d).replace(/^<\?xml[^>]*\?>\s*/, '');
+  // relsName : fichier de relations d'une partie ; solve : chemin relatif → chemin dans l'archive.
   const relsName = p => p.replace(/([^/]*)$/, '_rels/$1.rels'), solve = (from, to) => { const a = to[0] === '/' ? [] : from.split('/').slice(0, -1); for (const s of to.split('/')) if (s === '..') a.pop(); else if (s && s !== '.') a.push(s); return a.join('/'); };
+  // Relations d'une partie du modèle : identifiant, type et cible.
   const relsOf = (z, p) => { const u = z.get(p ? relsName(p) : '_rels/.rels'); return u ? [...xml(u).documentElement.children].map(e => ({ id: e.getAttribute('Id'), type: (e.getAttribute('Type') || '').split('/').pop(), ext: e.getAttribute('TargetMode') === 'External', to: solve(p, e.getAttribute('Target') || '') })) : []; };
+  // Espaces réservés d'une mise en page : type, position et taille.
   const phs = (z, p) => kids(kid(xml(z.get(p)).documentElement, 'cSld', 'spTree'), 'sp').map(sp => { const h = kid(sp, 'nvSpPr', 'nvPr', 'ph'); if (!h) return null; const x = kid(sp, 'spPr', 'xfrm'), o = kid(x, 'off'), e = kid(x, 'ext'), g = (n, a) => +n.getAttribute(a); return { type: h.getAttribute('type') || 'obj', idx: h.getAttribute('idx'), sz: h.getAttribute('sz'), t: [...sp.getElementsByTagName('a:t')].map(n => n.textContent).join(''), box: o && e ? { x: g(o, 'x'), y: g(o, 'y'), w: g(e, 'cx'), h: g(e, 'cy') } : null }; }).filter(Boolean);
+  // Classe un espace réservé : titre, corps ou autre.
   const isT = h => h.type === 'title' || h.type === 'ctrTitle', kind = h => isT(h) ? 'title' : ['obj', 'body', 'chart', 'tbl', 'dgm', 'media', 'pic', 'clipArt'].includes(h.type) ? 'body' : h.type;
+  // Lit un modèle PowerPoint (.potx ou .pptx) : mises en page utilisables, couleurs, polices. Refuse un fichier qui n'est pas une présentation.
   async function template(buf, name) {
     const z = await unzip(buf), main = relsOf(z, '').find(r => r.type === 'officeDocument'); if (!main || !z.has(main.to) || !z.has('[Content_Types].xml')) throw new Error('Ce fichier n’est pas une présentation PowerPoint.');
     const P = xml(z.get(main.to)).documentElement; if (P.localName !== 'presentation') throw new Error('Ce fichier n’est pas une présentation PowerPoint.'); if (P.namespaceURI !== PNS) throw new Error('Ce fichier est au format « Open XML strict ». Enregistrez-le en « Présentation PowerPoint » puis réessayez.');
@@ -160,7 +179,9 @@ const Pptx = (() => { 'use strict';
     }
     if (!layouts.length) throw new Error('Ce modèle ne contient aucune disposition.'); return { name, z, main: main.to, layouts, slides: kids(kid(P, 'sldIdLst'), 'sldId').length };
   }
+  // Mise en page du modèle portant ce nom, sinon la plus simple.
   const layoutOf = (t, name) => t.layouts.find(l => l.name === name) || t.layouts.reduce((a, b) => b.rank < a.rank ? b : a);
+  // Remplit le modèle : ajoute les diapositives, leurs images et les propriétés du document, en gardant (keep) ou non ses diapositives d'origine.
   function fill(tpl, L, slides, media, core, keep) {
     const z = new Map(tpl.z), dir = tpl.main.split('/').slice(0, -1).join('/'), at = p => (dir ? dir + '/' : '') + p, D = xml(z.get(tpl.main)), P = D.documentElement, R = xml(z.get(relsName(tpl.main))), RE = R.documentElement, C = xml(z.get('[Content_Types].xml')), CE = C.documentElement, root = xml(z.get('_rels/.rels')), type = e => (e.getAttribute('Type') || '').split('/').pop(), mk = (d, like, n, a) => { const e = d.createElementNS(like.namespaceURI, n); for (const k in a) e.setAttribute(k, a[k]); like.appendChild(e); return e; };
     for (const e of [...RE.children]) if ((type(e) === 'slide' && !keep) || /vbaProject/.test(type(e))) e.remove();

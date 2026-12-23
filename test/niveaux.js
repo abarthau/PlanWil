@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Niveaux de hiérarchie : 1, 2 ou tous
 require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1440,height:900},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const W=()=>p.waitForTimeout(120),body=()=>p.locator('.body .row .cells').evaluateAll(l=>l.map(e=>{const i=e.querySelector('input[aria-label=Nom]');return i?i.value:e.innerText.split('\n').find(x=>/[a-z]{3}/i.test(x))||''}).join('|')),lv=n=>p.click(`.lv >> text="${n}"`),on=async()=>p.locator('.lv .on').allInnerTexts(),plier=q=>p.locator('.row.proj').filter({hasText:q}).locator('[aria-label="Plier ou déplier"]').click();

@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Responsable d'une activité : panneau, suggestions, infobulle, À faire (filtre, impression, Excel), CSV, reporting
 require('./jour.js');const {chromium}=require('playwright'),path=require('path'),fs=require('fs'),A=require('assert');
 (async()=>{const b=await chromium.launch(),c=await b.newContext({viewport:{width:1440,height:1000},locale:'fr-FR',acceptDownloads:true}),p=await c.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.stack));const W=(t=200)=>p.waitForTimeout(t),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});};

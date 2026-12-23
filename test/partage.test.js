@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 /* Dossier partagé simulé : un fichier modifié après getFile() ne peut plus être lu, comme dans Chrome et Edge */
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js'),S=require('../src/store.js');
 const err=(n,m)=>Object.assign(new Error(m||n),{name:n}),STATE='An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.';

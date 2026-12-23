@@ -1,3 +1,4 @@
+// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
 // Fenêtre Exporter : vue, détail, période, logo, date, nom ; choix par défaut dans les Réglages
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:800},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const W=(t=250)=>p.waitForTimeout(t),pv=()=>p.locator('.prev').textContent(),sel=(n,v)=>p.locator('.expo .expo1 select').nth(n>1?n+1:n).selectOption(v),chk=t=>p.click(`.expo .chk2 >> text=${t}`),dl=async t=>{const[x]=await Promise.all([p.waitForEvent('download'),p.click(t)]);return x;},etat=()=>p.evaluate(()=>{const u=__planwil.ui;return JSON.stringify([u.view,u.px,[...u.collapsed],[...u.det],{...u.prefs,exp:0,expLast:0}])});

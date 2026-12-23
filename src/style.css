@@ -1,3 +1,11 @@
+/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+   PlanWil – feuille de style unique, intégrée à PlanWil.html par build.js et autorisée par son empreinte (aucun style intégré ailleurs).
+   Couleurs : variables posées par applySkin() (app.js) selon l'apparence choisie ; ne jamais écrire une couleur en dur pour l'interface.
+     --ink texte · --soft texte secondaire · --faint texte discret · --paper fond · --chrome barres et en-têtes · --line et --hair traits
+     --accent action principale · --bad et --badbg conflit (le rouge est réservé aux conflits) · --crit chemin critique · --mil jalons
+     --proj et --proj2 fonds de projet · --lv1 à --lv4 teinte des lignes selon le niveau · --rail et --railoff frise du moyen
+     --side… barre latérale, parfois sombre (apparence Marine) : ne pas s'en servir comme fond d'un contenu.
+   Polices : --text (texte) et --num (chiffres). --rowh : fond d'une ligne survolée. */
 :root{
 --text:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--num:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
