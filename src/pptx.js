@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    Export PowerPoint. Le dessin de l'export (SVG) est traduit en formes PowerPoint, qui restent modifiables,
    puis rangé dans un fichier .pptx : une archive zip de fichiers XML. Aucune bibliothèque externe. */
 const Pptx = (() => { 'use strict';

@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    PlanWil – données partagées.
    Le planning est éclaté en petites valeurs datées (« t:abc.start » → [horodatage, valeur]).
    Chaque poste n'écrit QUE son propre fichier ; le planning affiché est la réunion de tous les
@@ -27,7 +27,7 @@
   // Document → valeurs à plat (« t:abc.start » → valeur). raw : sans renuméroter l'ordre des projets.
   function flatten(doc, raw) {                    // raw : sans toucher aux numéros d'ordre
     const f = new Map();
-    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('r.confs', doc.resource.confs || []); f.set('r.chg', doc.resource.chg || []); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
+    f.set('r.name', doc.resource.name); f.set('r.photo', doc.resource.photo || ''); f.set('r.logo', doc.resource.logo || ''); f.set('r.brand', doc.resource.brand !== false); f.set('r.confs', doc.resource.confs || []); f.set('r.chg', doc.resource.chg || []); f.set('s.workdays', doc.settings.workdays); f.set('s.holidays', doc.settings.holidays); f.set('s.hcal', doc.settings.hcal || 'fr'); f.set('s.bridges', !!doc.settings.bridges); f.set('s.extra', doc.settings.extra || []); f.set('s.outlook', !!doc.settings.outlook); if (doc.settings.auto) f.set('s.auto', { min: doc.settings.auto.min, keep: doc.settings.auto.keep });
     for (const c of doc.resource.closures) f.set('c:' + c.id, { label: c.label, start: c.start, end: c.end });
     for (const m of doc.templates) f.set('m:' + m.id, { name: m.name, color: m.color, tasks: m.tasks, ...(m.kind ? { kind: m.kind } : {}) });
     for (const b of doc.library) f.set('b:' + E.libKey(b), { name: b.name, dur: b.dur, moyen: b.moyen, notes: b.notes, src: b.src, hidden: b.hidden });
@@ -60,7 +60,7 @@
     const get = (M, id) => { let o = M.get(id); if (!o) M.set(id, o = { id }); return o; };
     for (const [k, e] of map) {
       const v = e[1]; if (v == null) continue;
-      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 'r.confs') raw.resource.confs = v; else if (k === 'r.chg') raw.resource.chg = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.outlook') raw.settings.outlook = v; else if (k === 's.auto') raw.settings.auto = v;
+      if (k === 'r.name') raw.resource.name = v; else if (k === 'r.photo') raw.resource.photo = v; else if (k === 'r.logo') raw.resource.logo = v; else if (k === 'r.brand') raw.resource.brand = v; else if (k === 'r.confs') raw.resource.confs = v; else if (k === 'r.chg') raw.resource.chg = v; else if (k === 's.workdays') raw.settings.workdays = v; else if (k === 's.holidays') raw.settings.holidays = v; else if (k === 's.hcal') { if (v !== 'fr') raw.settings.hcal = v; } else if (k === 's.bridges') { if (v) raw.settings.bridges = true; } else if (k === 's.extra') { if (v && v.length) raw.settings.extra = v; } else if (k === 's.outlook') raw.settings.outlook = v; else if (k === 's.auto') raw.settings.auto = v;
       else if (k[0] === 'm') raw.templates.push({ ...v, id: k.slice(2) });
       else if (k[0] === 'b') raw.library.push(v);
       else if (k[0] === 'c') raw.resource.closures.push({ ...v, id: k.slice(2) });
@@ -237,7 +237,7 @@
     R.closures.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
     n(add, 'arrêt ajouté', 'arrêts ajoutés'); n(up, 'arrêt modifié', 'arrêts modifiés'); n(del, 'arrêt supprimé', 'arrêts supprimés');
     if (pick.logo && s.resource.logo && (R.logo !== s.resource.logo || R.brand !== s.resource.brand)) { R.logo = s.resource.logo; R.brand = s.resource.brand; out.push('logo'); }
-    if (pick.week && !(same([...d.settings.workdays].sort(), [...s.settings.workdays].sort()) && d.settings.holidays === s.settings.holidays)) { d.settings.workdays = [...s.settings.workdays]; d.settings.holidays = s.settings.holidays; out.push('semaine de travail'); }
+    if (pick.week && !(same([...d.settings.workdays].sort(), [...s.settings.workdays].sort()) && d.settings.holidays === s.settings.holidays && (d.settings.hcal || 'fr') === (s.settings.hcal || 'fr') && !!d.settings.bridges === !!s.settings.bridges && same(d.settings.extra || [], s.settings.extra || []))) { d.settings.workdays = [...s.settings.workdays]; d.settings.holidays = s.settings.holidays; d.settings.hcal = s.settings.hcal || 'fr'; d.settings.bridges = !!s.settings.bridges; d.settings.extra = cp(s.settings.extra || []); out.push('semaine de travail'); }
     if (pick.templates) {
       let k = 0; for (const m of s.templates) { const i = d.templates.findIndex(x => x.id === m.id || ((x.kind || '') === (m.kind || '') && E.plain(x.name) === E.plain(m.name))), x = i < 0 ? cp(m) : { ...cp(m), id: d.templates[i].id }; if (i < 0) d.templates.push(x); else if (same(d.templates[i], x)) continue; else d.templates[i] = x; k++; } n(k, 'modèle', 'modèles');
     }

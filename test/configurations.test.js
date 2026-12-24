@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Configurations du moyen : passages, tâches de changement, conflits, aide à la planification
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js');
 const cal=E.calendar({workdays:[0,1,2,3,4],holidays:true}),d=E.fromISO;
@@ -53,4 +53,11 @@ test('configuration donnée à tout un projet',()=>{
   r.commit(x=>{x.projects[0].conf='R';});A.ok(E.all(r.doc).tasks.filter(t=>t.moyen&&!t.cfrom).every(t=>t.conf==='R'||t.id==='z'));
   const tx=r.log.at(-1).text;A.ok(/Configuration du projet « A » : Réunion/.test(tx),tx);A.ok(!/Configuration de « a »/.test(tx));
   r.commit(x=>{delete x.projects[0].conf;});A.equal(E.all(r.doc).tasks.find(t=>t.id==='a').conf,'R','les activités gardent leur configuration');
+});
+test('passage réglé par une tâche de changement : il ne reste que le passage suivant, dans le bon sens',()=>{
+  // P : R puis Q : F, F, puis R ; une tâche de changement R → F est ajoutée entre les deux projets
+  const raw=doc([['P',[T('r1','2027-01-04',3,'R')]],['Q',[T('x','2027-01-07',1,'F',{cfrom:'R'}),T('f1','2027-01-08',3,'F',{preds:[{id:'x',type:'FS',lag:0}]}),T('f2','2027-01-13',2,'F',{preds:[{id:'f1',type:'FS',lag:0}]}),T('r2','2027-01-15',2,'R',{preds:[{id:'f2',type:'FS',lag:0}]})]]]);
+  const D=raw,l=E.confChanges(cal,D);
+  A.deepEqual(l.map(c=>[c.a.t.id,c.b.t.id,c.from,c.to,c.kind]),[['r1','x','R','F','task'],['f2','r2','F','R','missing']]);
+  const k=E.conflicts(cal,D).filter(c=>c.chg);A.equal(k.length,1);A.equal(k[0].chg.a.t.id,'f2','l’activité d’avant');A.equal(k[0].chg.b.t.id,'r2','l’activité d’après');
 });

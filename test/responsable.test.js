@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Responsable d'une activité : lecture, journal, liste collée
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js');
 const cal=E.calendar({workdays:[0,1,2,3,4],holidays:true});

@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Mise en forme des commentaires, correcteur local et planning dans le reporting
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),c=await b.newContext({viewport:{width:1440,height:900},locale:'fr-FR'}),p=await c.newPage(),errs=[],net=[];p.on('pageerror',e=>errs.push(e.stack));p.on('request',r=>{if(!/^(file|data|blob):/.test(r.url()))net.push(r.url())});const W=(t=90)=>p.waitForTimeout(t),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});};

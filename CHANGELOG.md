@@ -1,5 +1,24 @@
 # Versions
 
+## 1.5.0
+
+- **Changement de licence** : PlanWil passe de la licence MIT à la **GNU GPL version 3 ou ultérieure** (GPL-3.0-or-later). L'usage reste libre, en entreprise comme ailleurs ; une version redistribuée, modifiée ou non, doit rester sous GPL et être accompagnée de son code source. Les versions jusqu'à la 1.4.0 restent sous MIT.
+- **Insérer une activité entre deux autres** : bouton **↧** au survol d'une activité, ou **Insérer une activité en dessous** dans son panneau. Elle se place juste sous l'activité choisie, au même niveau, et prend place dans l'enchaînement des liens. Depuis la page Conflits, l'activité était ajoutée à la fin du projet : corrigé.
+- **Remplacer une activité par un modèle** : dans son panneau. Elle garde sa place, sa date de début, ses liens, son responsable ; le reste vient du modèle.
+- Tâche de changement de configuration : le passage se modifie dans son panneau (de, vers, inverser), et le nom et la durée suivent le tableau des temps de changement.
+- Conflits de configuration plus lisibles : l'activité d'avant puis celle d'après, chacune avec sa configuration ; dans le panneau, le passage est dit « avant » ou « après » l'activité. Bouton **Partir de…** pour une tâche de changement qui part de la mauvaise configuration. Plus de « Décaler » ni de « Placer au prochain créneau libre » quand seul un changement de configuration est en cause.
+- **Lignes en conflit repérables d'un coup d'œil** dans la vue d'un projet : fond rouge pâle, trait rouge à gauche et pastille **!** à la place de la poignée. Une macro-activité dont une sous-activité est en conflit porte une pastille plus discrète.
+- **Calendrier des jours fériés** (Réglages, Semaine de travail) : France, France Alsace-Moselle, Belgique, Luxembourg, Suisse canton de Genève, ou aucun. La liste des jours fériés de l'année et de la suivante est consultable.
+- **Ponts automatiques** (option) : un jour travaillé seul entre un jour férié et un jour non travaillé n'est plus travaillé, par exemple le vendredi après l'Ascension.
+- **Autres jours non travaillés** : fermeture de l'entreprise, jour de remplacement d'un férié… Ils comptent comme des jours fériés.
+- Numéro de version affiché en discret sous le logo PlanWil, aligné sur sa droite.
+- **Logo aux couleurs bleu, blanc, rouge**, dans l'application, l'icône de l'onglet, les exports et la documentation.
+- **Info-bulle des jours non travaillés** : au survol du fond du planning, un jour férié, un pont, un jour ajouté dans les réglages ou un jour non travaillé de la semaine dit pourquoi, ainsi qu'un arrêt du moyen.
+- **Calendrier de l'année** (liste de gauche) : toute l'année sur une feuille, comme un calendrier de bureau cartonné. Un mois par colonne, un jour par ligne, une colonne fine par projet avec ses activités de premier niveau, la configuration du moyen jour par jour, les fériés, ponts, arrêts, conflits et numéros de semaine. Choix des projets (tous par défaut), changement d'année, taille à l'écran ; un clic ouvre l'activité. Export PDF A2, A3 ou A4 paysage, image PNG, PowerPoint.
+- Captures et animations de la documentation refaites, et nouvelles images pour les fonctions de la 1.5.0.
+- **Aide au survol** des boutons, menus et champs qui n'en avaient pas, et des en-têtes de colonnes du planning.
+- Corrigé : le format de papier choisi pour un PDF (A4, A3, portrait ou paysage) n'était pas appliqué, car la politique de sécurité de la page bloquait la feuille de style d'impression. Il passe maintenant par une feuille de style construite, que la politique autorise.
+
 ## 1.4.0
 
 - Maintenance : le code est commenté (rôle et plan de chaque fichier, une ligne par fonction et composant). Aucune ligne de code n'a changé. README et wiki relus pour la version 1.4.0 : configurations, responsable, grille ANSSI.

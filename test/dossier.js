@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Exports : par défaut dans le dossier de travail, sans jamais remplacer un fichier ; sinon dans les téléchargements
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http'),A=require('assert');
 (async()=>{const srv=http.createServer((q,r)=>{r.setHeader('content-type','text/html');r.end(fs.readFileSync(path.join(__dirname,'..','PlanWil.html')));});await new Promise(r=>srv.listen(0,'127.0.0.1',r));

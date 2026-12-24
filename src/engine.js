@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    PlanWil – moteur de planification (aucune dépendance à l'interface).
    Les dates sont des numéros de jour entiers (jours depuis le 01/01/1970) ; dans le planning enregistré, des textes « AAAA-MM-JJ ».
    Utilisé par l'interface (window.Engine) et par les tests Node (require).
@@ -26,25 +26,36 @@
   // Numéro de semaine ISO (celle qui contient le jeudi).
   const isoWeek = d => { const th = d - dow(d) + 3; const y = parts(th).y; return 1 + Math.floor((th - Math.round(Date.UTC(y, 0, 1) / DAY)) / 7); };
 
-  // Jours fériés déjà calculés, par année.
+  // Calendriers de jours fériés proposés. Sources : Code du travail (France, et droit local d'Alsace-Moselle), SPF Emploi (Belgique), guichet.public.lu (Luxembourg), loi genevoise sur les jours fériés (Genève).
+  // Les jours de remplacement (férié tombant un week-end) dépendent de l'employeur : ils se saisissent dans « Autres jours non travaillés ».
+  const HCALS = { fr: 'France', 'fr-am': 'France, Alsace-Moselle', be: 'Belgique', lu: 'Luxembourg', 'ch-ge': 'Suisse, canton de Genève' };
+  // Jours fériés déjà calculés, par calendrier et par année.
   const holCache = {};
-  // Jours fériés français d'une année, Pâques et ses fêtes mobiles comprises.
-  function frHolidays(y) {
-    if (holCache[y]) return holCache[y];
+  // Jours fériés d'une année pour un calendrier (Pâques et ses fêtes mobiles comprises) : numéro de jour → nom.
+  function holidaysOf(cal, y) {
+    const key = cal + y; if (holCache[key]) return holCache[key];
     const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
       g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
       l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
       mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
-    const E = Math.round(Date.UTC(y, mo - 1, da) / DAY), D = (mm, dd) => Math.round(Date.UTC(y, mm - 1, dd) / DAY);
-    return holCache[y] = new Map([[D(1, 1), 'Jour de l’an'], [E + 1, 'Lundi de Pâques'], [D(5, 1), 'Fête du Travail'], [D(5, 8), 'Victoire 1945'],
-      [E + 39, 'Ascension'], [E + 50, 'Lundi de Pentecôte'], [D(7, 14), 'Fête nationale'], [D(8, 15), 'Assomption'],
-      [D(11, 1), 'Toussaint'], [D(11, 11), 'Armistice 1918'], [D(12, 25), 'Noël']]);
+    const E = Math.round(Date.UTC(y, mo - 1, da) / DAY), D = (mm, dd) => Math.round(Date.UTC(y, mm - 1, dd) / DAY), s9 = D(9, 1), jeune = s9 + (6 - dow(s9) + 7) % 7 + 4;   // jeudi qui suit le premier dimanche de septembre
+    const fr = [[D(1, 1), 'Jour de l’an'], [E + 1, 'Lundi de Pâques'], [D(5, 1), 'Fête du Travail'], [D(5, 8), 'Victoire 1945'], [E + 39, 'Ascension'], [E + 50, 'Lundi de Pentecôte'], [D(7, 14), 'Fête nationale'], [D(8, 15), 'Assomption'], [D(11, 1), 'Toussaint'], [D(11, 11), 'Armistice 1918'], [D(12, 25), 'Noël']];
+    const L = { fr, 'fr-am': [...fr, [E - 2, 'Vendredi saint'], [D(12, 26), 'Saint-Étienne']],
+      be: [[D(1, 1), 'Nouvel An'], [E + 1, 'Lundi de Pâques'], [D(5, 1), 'Fête du Travail'], [E + 39, 'Ascension'], [E + 50, 'Lundi de Pentecôte'], [D(7, 21), 'Fête nationale'], [D(8, 15), 'Assomption'], [D(11, 1), 'Toussaint'], [D(11, 11), 'Armistice'], [D(12, 25), 'Noël']],
+      lu: [[D(1, 1), 'Nouvel An'], [E + 1, 'Lundi de Pâques'], [D(5, 1), 'Fête du Travail'], [D(5, 9), 'Journée de l’Europe'], [E + 39, 'Ascension'], [E + 50, 'Lundi de Pentecôte'], [D(6, 23), 'Fête nationale'], [D(8, 15), 'Assomption'], [D(11, 1), 'Toussaint'], [D(12, 25), 'Noël'], [D(12, 26), 'Saint-Étienne']],
+      'ch-ge': [[D(1, 1), 'Nouvel An'], [E - 2, 'Vendredi saint'], [E + 1, 'Lundi de Pâques'], [E + 39, 'Ascension'], [E + 50, 'Lundi de Pentecôte'], [D(8, 1), 'Fête nationale'], [jeune, 'Jeûne genevois'], [D(12, 25), 'Noël'], [D(12, 31), 'Restauration de la République']] };
+    const out = new Map(); for (const [x, n] of L[cal] || fr) out.set(x, out.has(x) ? out.get(x) + ' et ' + n : n); return holCache[key] = out;
   }
+  const frHolidays = y => holidaysOf('fr', y);
 
   // Calendrier de travail : jours travaillés, fériés, ajout et retrait de jours ouvrés, fin d'une activité.
   function calendar(settings) {
     const wd = new Set(settings.workdays && settings.workdays.length ? settings.workdays : [0, 1, 2, 3, 4]);
-    const hol = d => settings.holidays ? frHolidays(parts(d).y).get(d) : undefined;
+    const hc = settings.holidays === false ? null : HCALS[settings.hcal] ? settings.hcal : 'fr', extra = new Map((settings.extra || []).map(x => [fromISO(x.d), x.label || 'Jour non travaillé']));
+    const base = d => (hc && holidaysOf(hc, parts(d).y).get(d)) || extra.get(d), off = d => !wd.has(dow(d)) || !!base(d);
+    // pont : un jour travaillé seul entre deux jours non travaillés, dont au moins un férié (ou ajouté)
+    const bridge = d => !!settings.bridges && wd.has(dow(d)) && !base(d) && off(d - 1) && off(d + 1) && !!(base(d - 1) || base(d + 1));
+    const hol = d => base(d) || (bridge(d) ? 'Pont' : undefined);
     const isWork = d => wd.has(dow(d)) && !hol(d);
     const next = d => { while (!isWork(d)) d++; return d; };
     const prev = d => { while (!isWork(d)) d--; return d; };
@@ -84,7 +95,9 @@
       .map(c => ({ id: str(c.id, uid()), label: str(c.label, ''), start: c.start, end: c.end < c.start ? c.start : c.end }));
     Object.assign(doc.resource, confsOf(r));
     if (Array.isArray(s.workdays)) { const w = [...new Set(s.workdays)].filter(x => Number.isInteger(x) && x >= 0 && x <= 6); if (w.length) doc.settings.workdays = w; }
-    doc.settings.holidays = s.holidays !== false; doc.settings.outlook = s.outlook === true; doc.settings.auto = autoOf(s.auto);
+    doc.settings.holidays = s.holidays !== false; if (HCALS[s.hcal]) doc.settings.hcal = s.hcal; if (s.bridges === true) doc.settings.bridges = true;
+    if (Array.isArray(s.extra)) { const seen = new Set(); doc.settings.extra = s.extra.filter(x => x && typeof x === 'object' && fromISO(x.d) != null && !seen.has(x.d) && seen.add(x.d)).slice(0, 200).map(x => ({ d: x.d, label: str(x.label, '').replace(/\s+/g, ' ').trim().slice(0, 60) })).sort((a, b) => a.d < b.d ? -1 : 1); }
+    doc.settings.outlook = s.outlook === true; doc.settings.auto = autoOf(s.auto);
     const seen = new Set();
     for (const b of arr(raw.library)) {
       const e = { name: str(b.name, '').trim(), dur: Math.min(2000, Math.max(0, Math.round(+b.dur) || 0)), moyen: !!b.moyen, notes: str(b.notes, ''), src: str(b.src, ''), hidden: !!b.hidden };
@@ -541,7 +554,7 @@
     if (a.resource.name !== b.resource.name) say(`Moyen renommé ${q(b.resource)}`); if ((a.resource.photo || '') !== (b.resource.photo || '')) say('Photo du moyen modifiée'); if ((a.resource.logo || '') !== (b.resource.logo || '')) say(b.resource.logo ? 'Logo changé' : 'Logo d’origine rétabli'); else if ((a.resource.brand !== false) !== (b.resource.brand !== false)) say(`Nom « PlanWil » ${b.resource.brand ? 'affiché' : 'masqué'} à côté du logo`);
     if (JSON.stringify(a.resource.closures) !== JSON.stringify(b.resource.closures)) say('Indisponibilités du moyen modifiées');
     if (JSON.stringify(a.resource.confs || []) !== JSON.stringify(b.resource.confs || [])) say('Configurations du moyen modifiées'); else if (JSON.stringify(a.resource.chg || []) !== JSON.stringify(b.resource.chg || [])) say('Temps de changement de configuration modifiés');
-    if (a.settings.workdays.join() !== b.settings.workdays.join() || a.settings.holidays !== b.settings.holidays) say('Semaine de travail modifiée'); if (JSON.stringify(a.settings.auto) !== JSON.stringify(b.settings.auto) && b.settings.auto) say(b.settings.auto.min ? `Sauvegarde automatique : toutes les ${b.settings.auto.min} min, ${n(b.settings.auto.keep, 'copie')}` : 'Sauvegarde automatique arrêtée'); if (!!a.settings.outlook !== !!b.settings.outlook) say(`Synchronisation Outlook ${b.settings.outlook ? 'activée' : 'désactivée'}`);
+    if (a.settings.workdays.join() !== b.settings.workdays.join() || a.settings.holidays !== b.settings.holidays || (a.settings.hcal || 'fr') !== (b.settings.hcal || 'fr') || !!a.settings.bridges !== !!b.settings.bridges || JSON.stringify(a.settings.extra || []) !== JSON.stringify(b.settings.extra || [])) say('Semaine de travail modifiée'); if (JSON.stringify(a.settings.auto) !== JSON.stringify(b.settings.auto) && b.settings.auto) say(b.settings.auto.min ? `Sauvegarde automatique : toutes les ${b.settings.auto.min} min, ${n(b.settings.auto.keep, 'copie')}` : 'Sauvegarde automatique arrêtée'); if (!!a.settings.outlook !== !!b.settings.outlook) say(`Synchronisation Outlook ${b.settings.outlook ? 'activée' : 'désactivée'}`);
     for (const m of b.templates) if (!a.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} enregistré`); for (const m of a.templates) if (!b.templates.some(x => x.id === m.id)) say(`Modèle ${q(m)} supprimé`);
     if (!out.length) { if (JSON.stringify(a.templates) !== JSON.stringify(b.templates)) say('Modèle mis à jour'); else if (JSON.stringify(a.library) !== JSON.stringify(b.library)) say('Activités enregistrées modifiées'); else say('Ordre modifié'); }
     const text = out.slice(0, 4).join(' ; ') + (out.length > 4 ? ` ; et ${n(out.length - 4, 'autre')} changement${out.length > 5 ? 's' : ''}` : ''); return { text: text.slice(0, 400), p: pid, t: tid, ...(full ? { list: out } : {}) };
@@ -586,6 +599,6 @@
   }
 
   // Interface publique du moteur.
-  const api = { projConf, confChanges, confName, chgDays, chgTask, MAXC, index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, setIgnore, setPoint, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
+  const api = { HCALS, holidaysOf, projConf, confChanges, confName, chgDays, chgTask, MAXC, index, fromISO, toISO, dow, parts, today, isoWeek, frHolidays, calendar, uid, emptyDoc, normalize, topo, wouldLoop, hasLoop, blocked, all, MAXL, kids, desc, leaves, ups, level, height, subs, fam, cleanLinks, milKind, setIgnore, setPoint, tidy, tidyDoc, shift, successors, startForEnd, S, E, linkMin, earliest, propagate, settle, span, progress, bookings, closuresOf, conflicts, nextFree, slots, parseList, fromList, plain, libKey, library, suggest, archive, resolve, slack, critical, usage, toTemplate, toActTemplate, tplDays, fromTemplate, builtin, describe, agenda, ics, sample };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(this);

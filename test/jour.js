@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Les tests d'interface se déroulent toujours à la même date, pour donner le même résultat chaque jour.
 // Autre date : JOUR=2027-05-01T10:00:00 node test/e2e.js
 // Aucun appel à Internet pendant les tests ; maj.js simule les réponses de GitHub.

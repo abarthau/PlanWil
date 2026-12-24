@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    Fabrique src/dico-fr.js : toutes les formes du dictionnaire français « Classique » (grammalecte.net, licence MPL 2.0), en automate compact.
    À relancer seulement pour changer de dictionnaire : node outils/dictionnaire.js <dossier contenant index.aff et index.dic> */
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), dir = process.argv[2], rd = f => fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\ufeff/, '').split(/\r?\n/);

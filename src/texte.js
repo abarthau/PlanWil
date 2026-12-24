@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    Texte mis en forme des commentaires : { t: texte brut, f: mise en forme }.
    f.r = [[début, fin, styles]] avec b gras, i italique, u souligné, r rouge ; f.l = [[ligne, 'u' puce ou 'o' numéro, retrait 0 à 2]].
    Le texte reste lisible seul, sans balise : aucune mise en forme ne peut contenir de code. */

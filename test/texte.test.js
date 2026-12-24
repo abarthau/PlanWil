@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 const test=require('node:test'),A=require('assert'),fs=require('fs'),path=require('path'),Rich=require('../src/texte.js'),O=require('../src/ortho.js'),E=require('../src/engine.js');
 test('texte mis en forme : contrôle, lignes, version simple',()=>{
   const p=Rich.make('Titre\nun\ndeux\ntrois',{r:[[0,5,'ub'],[3,7,'i'],[90,99,'b'],['x',1,'b'],[8,10,'zz']],l:[[1,'u',0],[2,'u',2],[3,'o',0],[9,'u',0],[1,'o',0]]});A.deepEqual(p.f,{r:[[0,5,'bu'],[5,7,'i']],l:[[1,'u',0],[2,'u',2],[3,'o',0]]});A.equal(Rich.plain(p),'Titre\n• un\n   - deux\n1. trois');A.equal(Rich.make('a',{r:1,l:'x'}).f,undefined);A.equal(Rich.make('a',{r:[[0,1,'<b>']]}).f.r[0][2],'b');

@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Photos du moyen et des projets
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),os=require('os'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:768},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const T=fs.mkdtempSync(path.join(os.tmpdir(),'planwil-'));

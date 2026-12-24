@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Recherche de mise à jour (réponses de GitHub simulées)
 require('./jour.js');const {chromium}=require('playwright'),path=require('path'),A=require('assert'),{version}=require('../package.json');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:800},locale:'fr-FR'}),errs=[],calls=[];p.on('pageerror',e=>errs.push(e.stack));

@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 const test=require('node:test'),A=require('assert'),E=require('../src/engine.js'),S=require('../src/store.js');
 const load=d=>x=>{x.resource=d.resource;x.projects=d.projects;};
 const sync=(...rs)=>{for(let i=0;i<2;i++)for(const a of rs)for(const b of rs)if(a!==b)a.merge(JSON.parse(JSON.stringify(b.ownData())),b.client);};

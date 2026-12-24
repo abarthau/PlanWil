@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    Correcteur orthographique français, entièrement local : le dictionnaire est dans la page (dico-fr.js), rien n'est envoyé.
    Il vérifie chaque mot, pas les accords ni la grammaire. */
 const Ortho = (() => { 'use strict';

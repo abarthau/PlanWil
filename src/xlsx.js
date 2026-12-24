@@ -1,4 +1,4 @@
-/* © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+/* © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
    Export Excel : un vrai classeur .xlsx (dates et nombres natifs, mise en forme, groupes de lignes). Aucune bibliothèque externe.
    Les textes sont toujours écrits comme du texte : une note qui commence par « = » ne devient jamais une formule. */
 const Xlsx = (() => { 'use strict';

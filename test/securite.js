@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Sécurité : données piégées sans effet, politique de sécurité active, aucune connexion spontanée
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert'),E=require('../src/engine.js'),S=require('../src/store.js');
 // 1. fichiers abîmés ou falsifiés : jamais d'erreur ni de blocage

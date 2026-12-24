@@ -1,4 +1,4 @@
-// © 2026 abarthau – licence MIT, voir le fichier LICENSE. SPDX-License-Identifier: MIT
+// © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
 // Export qui commence à la date du jour
 require('./jour.js');const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),A=require('assert');
 (async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1366,height:820},locale:'fr-FR'}),errs=[];p.on('pageerror',e=>errs.push(e.stack));const W=(t=250)=>p.waitForTimeout(t),sel=(n,v)=>p.locator('.expo .expo1 select').nth(n>1?n+1:n).selectOption(v),pv=()=>p.locator('.prev').textContent(),shot=async n=>{if(process.env.SHOT)await p.screenshot({path:process.env.SHOT+'/'+n+'.png'});},open=async()=>{await p.click('text=Exporter');await W();},jour=()=>p.locator('.expo .chk2 label').filter({hasText:'Commencer à aujourd’hui'}).locator('input'),dl=async t=>{const[x]=await Promise.all([p.waitForEvent('download'),p.click('.expo .end >> text='+t)]);return x;};

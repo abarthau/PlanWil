@@ -83,9 +83,12 @@ La liste de gauche donne les vues et les projets. Le reste est rangé dans le **
 - **Jalons**, bouton en haut puis **Gérer les jalons…** : tableau des jalons d'entrée (livraisons de matériel…) et de sortie (expéditions, revues…), où l'on ajoute, modifie et supprime, avec probabilité, note, symbole, état et export Excel.
 - **À faire** : ce qui est en retard, commence, se termine ou se poursuit, semaine par semaine.
 - **Revue** : les jalons puis les activités de premier niveau, un par un, pour mettre à jour dates et commentaires et sortir un reporting.
+- **Calendrier** : toute l'année sur une feuille, comme un calendrier de bureau cartonné. Un mois par colonne, un jour par ligne : activités de premier niveau des projets choisis, configurations du moyen, jours fériés, ponts, arrêts et conflits. Export PDF A2, A3 ou A4, image PNG ou PowerPoint.
 - **Le moyen** : occupation par projet et par macro-activité (un clic montre le détail), taux d'occupation, conflits, ordre de passage, indisponibilités et configurations.
 
 ![Tous les projets et leurs liens](docs/projets.png)
+
+![Le calendrier de l'année, un mois par colonne](docs/calendrier.png)
 
 ## Utilisation
 
@@ -101,6 +104,8 @@ La liste de gauche donne les vues et les projets. Le reste est rangé dans le **
 | Replier, déplier | Cliquer sur la flèche de la macro-activité, ou les boutons **1**, **2**… et **Tous** en tête de colonne |
 | Réserver le moyen | Activer la colonne « Moyen » de l'activité |
 | Réserver sans être sûr | Cocher **Réservation à confirmer** dans le panneau de droite |
+| Insérer une activité entre deux autres | Survoler l'activité du dessus et cliquer sur **↧** |
+| Remplacer une activité par un modèle | **Remplacer par un modèle…** dans le panneau de droite |
 | Donner un responsable | Saisir son nom dans le panneau de droite ; PlanWil propose les noms déjà utilisés |
 | Demander une configuration du moyen | Choisir la **Configuration** dans le panneau de droite, ou pour tout un projet : menu **Options** du projet |
 | Trouver une période libre | **Trouver un créneau…**, dans la vue du moyen |
@@ -128,7 +133,7 @@ Une activité peut dépendre d'une activité d'un autre projet : si la première
 
 ### Conflits
 
-Il y a conflit quand deux projets différents occupent le moyen le même jour, ou quand le moyen est indisponible. Dans la vue du moyen, vous pouvez décaler un projet au prochain créneau libre, ou cliquer sur **Résoudre automatiquement** pour traiter tous les conflits, selon l'ordre actuel ou la priorité des projets.
+Il y a conflit quand deux projets différents occupent le moyen le même jour, ou quand le moyen est indisponible. Dans la vue du moyen, vous pouvez décaler un projet au prochain créneau libre, ou cliquer sur **Résoudre automatiquement** pour traiter tous les conflits, selon l'ordre actuel ou la priorité des projets. Dans la vue d'un projet, les lignes en conflit ressortent en rouge, avec une pastille **!**.
 
 Si le moyen change de configuration (salle en réunion, formation…), listez ses configurations et le temps pour passer de l'une à l'autre, sous les indisponibilités de la vue du moyen. Chaque changement est une tâche, proposée en modèle ; sans elle, PlanWil signale un conflit. Une configuration se demande activité par activité, ou pour tout un projet. Une bande de couleur, sous la frise du moyen, montre dans quelle configuration il se trouve. L'aide à la planification peut regrouper les activités d'une même configuration. Voir [Configurations](https://github.com/abarthau/PlanWil/wiki/Le-moyen-et-les-conflits#configurations).
 
@@ -177,7 +182,7 @@ Toutes les activités saisies dans le planning sont mémorisées avec leur duré
 Les **Réglages** sont dans le **Menu**, à gauche.
 
 - **Affichage** : six apparences, liens visibles ou non, vue d'ouverture. Ces choix restent sur votre poste.
-- **Semaine de travail** : jours travaillés et jours fériés français, communs à tous. Une option, propre à votre poste, n'affiche que les jours travaillés.
+- **Semaine de travail** : jours travaillés, calendrier des jours fériés (France, Alsace-Moselle, Belgique, Luxembourg, Genève), ponts automatiques et jours de fermeture, communs à tous. Une option, propre à votre poste, n'affiche que les jours travaillés.
 - **Planning** : nom du moyen partagé, logo et votre nom. Le logo remplace celui de PlanWil pour tous les utilisateurs du planning, y compris dans les exports PNG et PDF.
 
 - **Autres moyens** : copier les arrêts, le logo ou la semaine de travail d'un planning à l'autre.
@@ -283,6 +288,8 @@ Pour publier une version, changez le numéro dans `package.json`, reconstruisez,
 
 ## Licences
 
-PlanWil est distribué sous licence MIT, © 2026 abarthau : voir [LICENSE](LICENSE).
+PlanWil est un logiciel libre distribué sous licence GNU GPL version 3 ou ultérieure (GPL-3.0-or-later), © 2026 abarthau : voir [LICENSE](LICENSE). Vous pouvez l'utiliser, y compris en entreprise, le copier, le modifier et le redistribuer ; toute version redistribuée, modifiée ou non, doit rester sous cette licence et être accompagnée de son code source.
+
+Les versions jusqu'à la 1.4.0 comprise ont été publiées sous licence MIT et le restent. À partir de la 1.5.0, PlanWil est sous GPL v3.
 
 Il embarque [Preact](https://github.com/preactjs/preact) (MIT) et [HTM](https://github.com/developit/htm) (Apache 2.0), ainsi que le dictionnaire orthographique français « Classique » d'Olivier R. et de ses contributeurs ([grammalecte.net](https://grammalecte.net/), MPL 2.0). Les textes des licences sont dans `licences/`.
