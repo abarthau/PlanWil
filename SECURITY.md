@@ -4,7 +4,11 @@
 
 Ne décrivez pas la faille dans une demande publique. Sur GitHub, ouvrez l'onglet **Security** du dépôt, puis **Report a vulnerability**. Si ce bouton n'apparaît pas, ouvrez une [demande](https://github.com/abarthau/PlanWil/issues) sans détail, en indiquant seulement que vous souhaitez signaler un problème de sécurité.
 
+Vous recevez une première réponse **sous 14 jours**. Une faille confirmée est corrigée dans une nouvelle version dès que possible, et la correction est indiquée dans le [CHANGELOG](CHANGELOG.md) et les notes de la version.
+
 Seule la dernière version publiée est corrigée.
+
+*In English: report a vulnerability privately with **Security → Report a vulnerability**. You will get a first answer within 14 days. Reports in English are welcome.*
 
 ## Ce que fait PlanWil, et ce qu'il ne fait pas
 

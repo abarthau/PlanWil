@@ -9,6 +9,8 @@ Planning de type Gantt pour plusieurs projets qui partagent un même moyen (mach
 
 PlanWil tient dans un seul fichier, `PlanWil.html`, à ouvrir dans Microsoft Edge ou Google Chrome. Il n'y a ni installation ni serveur. **Vos données restent dans votre dossier : rien n'est envoyé sur Internet.** Voir [Où sont vos données](#où-sont-vos-données).
 
+*English: see the [summary in English](#in-english) below.*
+
 ![Créer des activités, les lier et réserver la machine](docs/planifier.gif)
 
 ![Occupation du moyen par les différents projets](docs/moyen.png)
@@ -285,6 +287,18 @@ Chaque fichier commence par son rôle et son plan, et chaque fonction est préc�
 Le fonctionnement interne et le format des fichiers sont décrits dans le wiki : [Pour les développeurs](https://github.com/abarthau/PlanWil/wiki/Pour-les-developpeurs).
 
 Pour publier une version, changez le numéro dans `package.json`, reconstruisez, complétez `CHANGELOG.md`, puis poussez une étiquette `v1.4.0` par exemple. GitHub lance les tests et joint `PlanWil.html` et son empreinte à la version publiée.
+
+## In English
+
+PlanWil is a Gantt planning tool for several projects that share one resource: a machine, a test bench, a room or a team. It shows who uses the shared resource and when, flags booking conflicts, and helps move activities to the next free slot.
+
+- **One file, no server.** PlanWil is a single file, `PlanWil.html`, opened in Microsoft Edge or Google Chrome. Download it from the [latest release](https://github.com/abarthau/PlanWil/releases/latest).
+- **Shared through a folder.** Colleagues who open the same network folder work on the same plan; changes are merged automatically.
+- **Your data stays in your folder.** Nothing is sent over the Internet. The only network call is the optional update check, to GitHub.
+- **Security.** Strict Content Security Policy and Trusted Types, the French ANSSI browser-security guidelines checked by automated tests, CodeQL, OpenSSF Scorecard and property-based fuzzing. Each release ships with its SHA-256 and a signed build-provenance attestation: `gh attestation verify PlanWil.html -R abarthau/PlanWil`.
+- **Documentation.** The interface and the [wiki](https://github.com/abarthau/PlanWil/wiki) are in French.
+- **Feedback.** Bug reports, questions and suggestions are welcome in English or French in the [issues](https://github.com/abarthau/PlanWil/issues). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **License.** GNU GPL version 3 or later (GPL-3.0-or-later).
 
 ## Licences
 

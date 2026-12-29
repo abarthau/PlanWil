@@ -21,7 +21,7 @@ test('R15 : aucun mot-clé « unsafe », aucun joker ; scripts et styles autoris
   A.deepEqual(dir('style-src').filter(s => !/^'sha256-/.test(s)), ["'self'"]);
 });
 test('R11, R12 : chaque script et la feuille de style de la page correspondent à leur empreinte ; aucun script externe', () => {
-  const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]), styles = [...page.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]);
+  const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)].map(m => m[1]), styles = [...page.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style[^>]*>/gi)].map(m => m[1]);
   A.ok(scripts.length >= 9); A.deepEqual(scripts.map(h), dir('script-src')); A.equal(styles.length, 1); A.ok(dir('style-src').includes(h(styles[0])));
   A.ok(!/<script[^>]+src=|<link[^>]+rel="?stylesheet[^>]+https?:|<iframe|<object|<embed/i.test(page));
 });
@@ -30,7 +30,9 @@ test('Trusted Types : aucun texte ne devient du HTML ou du code, sauf les deux r
   A.equal((all.match(/createPolicy\(/g) || []).length, 2); A.equal((src['app.js'].match(/TT\.createHTML\(/g) || []).length, 2); A.equal((src['pptx.js'].match(/TT\.createHTML\(/g) || []).length, 1);
 });
 test('R5 : le HTML de la page ne contient ni code ni style', () => {
-  const m = page.replace(/<script>[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, ''); A.ok(!/\son[a-z]+=|\sstyle=|javascript:/i.test(m), m);
+  // Retire scripts, styles et commentaires jusqu'à ce qu'il n'en reste plus (un retrait peut en faire apparaître un autre)
+  let m = page, was;
+  do { was = m; m = m.replace(/<script\b[^>]*>[\s\S]*?<\/script[^>]*>|<style\b[^>]*>[\s\S]*?<\/style[^>]*>|<!--[\s\S]*?--!?>/gi, ''); } while (m !== was); A.ok(!/\son[a-z]+=|\sstyle=|javascript:/i.test(m), m);
 });
 test('R4 : l’interface passe par le DOM, jamais par du HTML en texte', () => {
   A.ok(!/\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML|document\.write|createContextualFragment|dangerouslySetInnerHTML|srcdoc/.test(all));

@@ -1,2 +1,12 @@
 * text=auto eol=lf
 *.png binary
+# Langages du dépôt (GitHub Linguist, repris par OpenSSF Scorecard) : PlanWil.html est construit, le dictionnaire est généré,
+# Preact et HTM sont copiés ; le reste du JavaScript est du code source, même avec de longues lignes.
+# (la dernière règle qui correspond l'emporte : les exceptions viennent après les règles générales)
+src/*.js linguist-generated=false linguist-detectable=true
+test/*.js linguist-generated=false linguist-detectable=true
+build.js linguist-generated=false
+outils/*.js linguist-generated=false
+PlanWil.html linguist-generated=true
+src/dico-fr.js linguist-generated=true
+src/vendor-htm-preact.js linguist-vendored=true

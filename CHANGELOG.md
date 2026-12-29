@@ -1,5 +1,11 @@
 # Versions
 
+## Prochaine version
+
+- Résumé en anglais dans le README, et délai de première réponse (14 jours) aux signalements de faille dans SECURITY.md.
+- Tests : cinq alertes CodeQL corrigées (contrôle d'adresse, filtrage des balises et des commentaires, remplacement inutile).
+- Langages du dépôt déclarés pour GitHub : `PlanWil.html` construit, dictionnaire généré, Preact et HTM copiés. Le JavaScript est ainsi reconnu, ce qui permet à OpenSSF Scorecard de voir les tests à données aléatoires.
+
 ## 1.5.0
 
 - **Versions signées** : chaque publication joint une attestation de provenance signée (Sigstore, `PlanWil.html.sigstore.json`), vérifiable avec `gh attestation verify PlanWil.html -R abarthau/PlanWil`.
