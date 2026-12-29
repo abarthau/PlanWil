@@ -297,7 +297,7 @@ PlanWil is a Gantt planning tool for several projects that share one resource: a
 - **Your data stays in your folder.** Nothing is sent over the Internet. The only network call is the optional update check, to GitHub.
 - **Security.** Strict Content Security Policy and Trusted Types, the French ANSSI browser-security guidelines checked by automated tests, CodeQL, OpenSSF Scorecard and property-based fuzzing. Each release ships with its SHA-256 and a signed build-provenance attestation: `gh attestation verify PlanWil.html -R abarthau/PlanWil`.
 - **Documentation.** The interface and the [wiki](https://github.com/abarthau/PlanWil/wiki) are in French.
-- **Feedback.** Bug reports, questions and suggestions are welcome in English or French in the [issues](https://github.com/abarthau/PlanWil/issues). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **Feedback.** Bug reports, questions and suggestions are welcome in English or French in the [issues](https://github.com/abarthau/PlanWil/issues/new/choose), with a form for each kind of request (bug, feature, accessibility, documentation); questions go to [Discussions](https://github.com/abarthau/PlanWil/discussions). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - **License.** GNU GPL version 3 or later (GPL-3.0-or-later).
 
 ## Licences

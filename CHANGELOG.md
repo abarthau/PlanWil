@@ -2,6 +2,7 @@
 
 ## Prochaine version
 
+- **Catégories de demandes** sur GitHub : un formulaire pour signaler un problème, proposer une amélioration, signaler un obstacle d'accessibilité ou corriger la documentation, chacun avec son étiquette. Les questions vont dans les discussions et les failles dans le signalement privé. Chaque formulaire rappelle de ne joindre aucune donnée confidentielle.
 - Résumé en anglais dans le README, et délai de première réponse (14 jours) aux signalements de faille dans SECURITY.md.
 - Tests : cinq alertes CodeQL corrigées (contrôle d'adresse, filtrage des balises et des commentaires, remplacement inutile).
 - Langages du dépôt déclarés pour GitHub : `PlanWil.html` construit, dictionnaire généré, Preact et HTM copiés. Le JavaScript est ainsi reconnu, ce qui permet à OpenSSF Scorecard de voir les tests à données aléatoires.

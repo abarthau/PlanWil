@@ -1,0 +1,46 @@
+# © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
+name: Signaler un obstacle d'accessibilité (accessibility)
+description: Un élément difficile à lire, à atteindre au clavier ou à utiliser avec un lecteur d'écran ou une loupe.
+title: "[Accessibilité] "
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci : ces signalements permettent à chacun d'utiliser PlanWil. *Reports in English are welcome.*
+  - type: input
+    id: version
+    attributes:
+      label: Version de PlanWil
+      placeholder: "1.5.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: aide
+    attributes:
+      label: Ce que vous utilisez
+      multiple: true
+      options:
+        - Clavier seul
+        - Lecteur d'écran (NVDA, JAWS, Narrateur…)
+        - Loupe ou zoom du navigateur
+        - Apparence « Contraste élevé » de PlanWil
+        - Contraste élevé de Windows
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: obstacle
+    attributes:
+      label: L'obstacle
+      description: Où il se trouve, ce que vous essayiez de faire, et ce qui vous en empêche.
+    validations:
+      required: true
+  - type: checkboxes
+    id: donnees
+    attributes:
+      label: Données
+      description: Cette demande est publique et visible de tous.
+      options:
+        - label: Je n'ai joint aucune donnée confidentielle (noms, clients, dates de projets).
+          required: true

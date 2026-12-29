@@ -1,0 +1,13 @@
+# © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
+# Choix proposés en ouvrant une demande : les modèles de ce dossier, puis ces liens. Pas de demande vierge.
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une faille de sécurité (security vulnerability)
+    url: https://github.com/abarthau/PlanWil/security/advisories/new
+    about: En privé, pour qu'elle ne soit pas exploitée avant d'être corrigée. Ne la décrivez pas dans une demande publique.
+  - name: Poser une question (question)
+    url: https://github.com/abarthau/PlanWil/discussions
+    about: Comment faire, conseils d'organisation, échanges entre utilisateurs, dans les discussions.
+  - name: Lire la documentation
+    url: https://github.com/abarthau/PlanWil/wiki
+    about: Prise en main, vues, réglages, exports, sécurité, questions fréquentes.

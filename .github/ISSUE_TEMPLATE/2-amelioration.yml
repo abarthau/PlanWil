@@ -1,0 +1,56 @@
+# © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
+name: Proposer une amélioration (feature request)
+description: Une nouvelle fonction, ou une façon plus pratique de faire quelque chose.
+title: "[Amélioration] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Décrivez d'abord votre besoin : ce que vous voulez obtenir et pourquoi. La solution viendra après. *Requests in English are welcome.*
+  - type: dropdown
+    id: vue
+    attributes:
+      label: Partie de PlanWil concernée
+      options:
+        - Planning d'un projet
+        - Planning du moyen
+        - Conflits
+        - Configurations du moyen
+        - Tous les projets
+        - Calendrier de l'année
+        - À faire
+        - Revue et reporting
+        - Jalons
+        - Exports (PowerPoint, PDF, image, Excel)
+        - Réglages
+        - Dossiers partagés et travail à plusieurs
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Votre besoin
+      description: Dans quelle situation êtes-vous, et qu'est-ce qui vous manque ou vous gêne aujourd'hui ?
+      placeholder: "Quand je prépare la revue du lundi, je dois…"
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Ce que vous proposez
+      description: Comment vous imaginez la fonction. Un croquis ou une capture annotée aide beaucoup.
+  - type: textarea
+    id: contournement
+    attributes:
+      label: Comment vous faites aujourd'hui
+      description: Le contournement que vous utilisez, s'il y en a un.
+  - type: checkboxes
+    id: donnees
+    attributes:
+      label: Données
+      description: Cette demande est publique et visible de tous.
+      options:
+        - label: Je n'ai joint aucune donnée confidentielle (noms, clients, dates de projets).
+          required: true
