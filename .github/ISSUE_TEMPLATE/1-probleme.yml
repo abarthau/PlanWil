@@ -1,93 +1,76 @@
 # © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
-name: Signaler un problème (bug report)
-description: PlanWil ne fait pas ce qu'il devrait, affiche une erreur ou perd une modification.
-title: "[Problème] "
-labels: ["bug"]
+name: 🐞 Problème
+description: Quelque chose ne fonctionne pas comme prévu
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Merci de prendre le temps de signaler ce problème. *Reports in English are welcome.*
+        Merci de prendre le temps de signaler un problème ! Avant d'envoyer, consultez la [FAQ](https://github.com/abarthau/PlanWil/wiki/FAQ) du wiki. *Reports in English are welcome.*
 
-        **Une faille de sécurité ?** Ne la décrivez pas ici : utilisez **Security → Report a vulnerability** (voir [SECURITY.md](https://github.com/abarthau/PlanWil/blob/main/SECURITY.md)).
-  - type: input
-    id: version
+        ⚠️ Ce ticket est **public** : ne joignez jamais un fichier de planning réel, et masquez les noms de projets, de personnes et de clients sur vos captures. Une faille de sécurité se signale en privé (voir [SECURITY.md](https://github.com/abarthau/PlanWil/blob/main/SECURITY.md)).
+  - type: textarea
+    id: description
     attributes:
-      label: Version de PlanWil
-      description: Écrite sous le logo, en haut à gauche, et dans Menu → Réglages → À propos.
-      placeholder: "1.5.0"
-    validations:
-      required: true
-  - type: dropdown
-    id: navigateur
-    attributes:
-      label: Navigateur
-      options:
-        - Microsoft Edge
-        - Google Chrome
-        - Autre (précisez plus bas)
-    validations:
-      required: true
-  - type: dropdown
-    id: dossier
-    attributes:
-      label: Où est le planning ?
-      options:
-        - Dossier partagé sur le réseau
-        - Dossier sur mon poste
-        - Exemple de démonstration
-        - Je ne sais pas
+      label: Que se passe-t-il ?
+      description: Ce que vous faites, ce que vous attendiez, ce qui arrive. Une capture d'écran aide beaucoup.
     validations:
       required: true
   - type: dropdown
     id: vue
     attributes:
-      label: Vue concernée
+      label: Où dans PlanWil ?
       options:
         - Planning d'un projet
-        - Planning du moyen
-        - Conflits
+        - Planning du moyen ou conflits
         - Tous les projets
         - Calendrier de l'année
-        - À faire
-        - Revue et reporting
-        - Jalons
+        - À faire, revue ou jalons
         - Exports (PowerPoint, PDF, image, Excel)
         - Réglages
-        - Dossiers partagés et travail à plusieurs
+        - Ouverture, enregistrement ou travail à plusieurs
         - Autre
-  - type: textarea
-    id: probleme
-    attributes:
-      label: Ce qui se passe
-      description: Le message affiché, s'il y en a un, recopié tel quel.
     validations:
       required: true
-  - type: textarea
-    id: etapes
+  - type: dropdown
+    id: dossier
     attributes:
-      label: Pour reproduire
-      description: Les actions qui mènent au problème, une par ligne.
-      placeholder: |
-        1. Ouvrir le projet…
-        2. Cliquer sur…
-        3. Le message… apparaît
-    validations:
-      required: true
-  - type: textarea
-    id: attendu
-    attributes:
-      label: Ce que vous attendiez
-  - type: textarea
-    id: captures
-    attributes:
-      label: Captures d'écran
-      description: Collez une image ici. Masquez les noms de projets, de personnes ou de clients si besoin.
-  - type: checkboxes
-    id: donnees
-    attributes:
-      label: Données
-      description: Cette demande est publique et visible de tous.
+      label: Où est enregistré le planning ?
       options:
-        - label: Je n'ai joint aucun fichier de planning réel ni aucune donnée confidentielle (noms, clients, dates de projets). Si un fichier est utile, je le décris ou je le recrée avec l'exemple de démonstration.
+        - Dossier partagé sur le réseau
+        - Dossier sur mon poste
+        - Je ne sais pas
+    validations:
+      required: true
+  - type: dropdown
+    id: exemple
+    attributes:
+      label: Le problème se produit-il aussi avec l'exemple de démonstration ?
+      description: Sur la page d'accueil, « Essayer avec un exemple ».
+      options:
+        - Oui
+        - Non
+        - Pas essayé
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions de PlanWil et du navigateur
+      description: La version de PlanWil est écrite sous son logo, en haut à gauche.
+      placeholder: PlanWil 1.5.0, Edge 131
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Message d'erreur (facultatif)
+      description: Le message affiché, ou les lignes rouges de la console du navigateur (touche F12, onglet Console). Masquez les noms de projets et de personnes.
+      render: text
+  - type: checkboxes
+    id: confidentialite
+    attributes:
+      label: Confidentialité
+      options:
+        - label: J'ai vérifié que ce ticket ne contient ni fichier de planning réel, ni nom de projet, de personne ou de client confidentiel.
           required: true

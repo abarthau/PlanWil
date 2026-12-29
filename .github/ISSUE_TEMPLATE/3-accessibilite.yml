@@ -1,18 +1,19 @@
 # © 2026 abarthau – licence GNU GPL v3 ou ultérieure, voir le fichier LICENSE. SPDX-License-Identifier: GPL-3.0-or-later
-name: Signaler un obstacle d'accessibilité (accessibility)
-description: Un élément difficile à lire, à atteindre au clavier ou à utiliser avec un lecteur d'écran ou une loupe.
-title: "[Accessibilité] "
-labels: ["accessibility"]
+name: ♿ Accessibilité
+description: Un élément difficile à lire, à atteindre au clavier ou à utiliser avec un lecteur d'écran
+labels: [accessibility]
 body:
   - type: markdown
     attributes:
       value: |
         Merci : ces signalements permettent à chacun d'utiliser PlanWil. *Reports in English are welcome.*
-  - type: input
-    id: version
+
+        ⚠️ Ce ticket est **public** : masquez les noms de projets, de personnes et de clients sur vos captures.
+  - type: textarea
+    id: obstacle
     attributes:
-      label: Version de PlanWil
-      placeholder: "1.5.0"
+      label: Quel obstacle ?
+      description: Où il se trouve, ce que vous essayiez de faire, et ce qui vous en empêche.
     validations:
       required: true
   - type: dropdown
@@ -29,18 +30,10 @@ body:
         - Autre
     validations:
       required: true
-  - type: textarea
-    id: obstacle
+  - type: input
+    id: versions
     attributes:
-      label: L'obstacle
-      description: Où il se trouve, ce que vous essayiez de faire, et ce qui vous en empêche.
+      label: Versions de PlanWil et du navigateur
+      placeholder: PlanWil 1.5.0, Edge 131
     validations:
       required: true
-  - type: checkboxes
-    id: donnees
-    attributes:
-      label: Données
-      description: Cette demande est publique et visible de tous.
-      options:
-        - label: Je n'ai joint aucune donnée confidentielle (noms, clients, dates de projets).
-          required: true
