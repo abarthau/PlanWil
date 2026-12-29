@@ -2,6 +2,9 @@
 
 ## 1.5.0
 
+- **Versions signées** : chaque publication joint une attestation de provenance signée (Sigstore, `PlanWil.html.sigstore.json`), vérifiable avec `gh attestation verify PlanWil.html -R abarthau/PlanWil`.
+- **Tests à données aléatoires** (*fuzzing*, avec fast-check) : fichiers quelconques, plannings abîmés, commentaires mis en forme et modifications simultanées.
+- Automatisations GitHub mises à jour (checkout 7.0.1, setup-node 7.2.0, upload-artifact 7.0.2) et Playwright 1.66.1.
 - **Changement de licence** : PlanWil passe de la licence MIT à la **GNU GPL version 3 ou ultérieure** (GPL-3.0-or-later). L'usage reste libre, en entreprise comme ailleurs ; une version redistribuée, modifiée ou non, doit rester sous GPL et être accompagnée de son code source. Les versions jusqu'à la 1.4.0 restent sous MIT.
 - **Insérer une activité entre deux autres** : bouton **↧** au survol d'une activité, ou **Insérer une activité en dessous** dans son panneau. Elle se place juste sous l'activité choisie, au même niveau, et prend place dans l'enchaînement des liens. Depuis la page Conflits, l'activité était ajoutée à la fin du projet : corrigé.
 - **Remplacer une activité par un modèle** : dans son panneau. Elle garde sa place, sa date de début, ses liens, son responsable ; le reste vient du modèle.
